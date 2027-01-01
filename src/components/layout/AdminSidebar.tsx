@@ -38,7 +38,7 @@ const CONTROL_NAV: AdminNavItem[] = [
     href: "/",
     icon: LayoutDashboard,
     iconColor: "text-[#FF5416]",
-    badge: "A1",
+    badge: "LIVE",
   },
   {
     label: "Traders & Accounts",
@@ -200,7 +200,7 @@ export function AdminSidebar() {
             {item.badge && (
               <span
                 className={`ml-auto rounded-md px-1.5 py-0.5 font-mono-num text-[9.5px] font-bold tracking-wide ${
-                  item.badge === "A1"
+                  item.badge === "LIVE"
                     ? "bg-[#16A34A] text-white"
                     : "bg-white/10 text-[var(--ti-sidebar-text-muted)]"
                 }`}
