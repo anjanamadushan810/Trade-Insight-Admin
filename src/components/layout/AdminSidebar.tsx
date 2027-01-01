@@ -45,7 +45,7 @@ const CONTROL_NAV: AdminNavItem[] = [
     href: "/users",
     icon: Users,
     iconColor: "text-[#8B5CF6]",
-    badge: "A5",
+    badge: "LIVE",
   },
   {
     label: "Bot Fleet Control",

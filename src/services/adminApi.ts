@@ -2,18 +2,21 @@ import { API_BASE_URL, adminFetch } from "@/services/adminClient";
 import { fetchBackendHealth, fetchPublicBootstrap } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type {
+  AuditLogDto,
   BackendHealth,
   BotCatalogItemDto,
   BotPresetDto,
   BotSessionDto,
   CopyStrategyDto,
   CopySubscriptionDto,
+  DerivAccountDto,
   DerivAppDto,
   DerivOAuthClientDto,
   PlatformAnnouncementDto,
   PlatformBootstrapDto,
   SignalDto,
   TradeLogDto,
+  UserProfileDto,
 } from "@/types/admin";
 
 export interface BotStatsBucketDto {
@@ -311,4 +314,403 @@ export function clearAdminCatalogDraft(): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export interface TraderDirectoryEntry {
+  user: UserProfileDto;
+  source: "live_session" | "adapter_preview";
+  sessions: BotSessionDto[];
+  trades: TradeLogDto[];
+  subscriptions: CopySubscriptionDto[];
+  auditLogs: AuditLogDto[];
+}
+
+export interface AdminUsersDraftState {
+  overridesByUserId?: Record<
+    number,
+    {
+      role?: "user" | "admin";
+      is_active?: boolean;
+      accountReconnect?: Record<string, boolean>;
+      sandboxBalances?: Record<string, number>;
+      auditEntries?: AuditLogDto[];
+    }
+  >;
+  updatedAt?: string;
+}
+
+const USERS_DRAFT_KEY = "ti-admin-users-drafts-v1";
+
+const PREVIEW_TRADERS: TraderDirectoryEntry[] = [
+  {
+    user: {
+      id: 101,
+      deriv_user_id: "CR4489201",
+      email: "kasun.trader@example.com",
+      display_name: "Kasun Perera",
+      role: "user",
+      is_active: true,
+      created_at: "2026-11-12T08:15:00Z",
+      last_login_at: "2027-01-01T06:40:00Z",
+      needs_reconnect: false,
+      active_account: {
+        login_id: "CR9021844",
+        account_type: "real",
+        currency: "USD",
+        is_active: true,
+        needs_reconnect: false,
+        token_expires_at: "2027-01-01T07:40:00Z",
+      },
+      accounts: [
+        {
+          login_id: "CR9021844",
+          account_type: "real",
+          currency: "USD",
+          is_active: true,
+          needs_reconnect: false,
+          token_expires_at: "2027-01-01T07:40:00Z",
+        },
+        {
+          login_id: "VRTC9021844",
+          account_type: "demo",
+          currency: "USD",
+          is_active: false,
+          needs_reconnect: false,
+          sandbox_balance: 9840.5,
+        },
+      ],
+    },
+    source: "adapter_preview",
+    sessions: [
+      {
+        id: 501,
+        user_id: 101,
+        account_login_id: "CR9021844",
+        bot_slug: "digit-pulse",
+        mode: "server",
+        market: "1HZ100V",
+        status: "running",
+        stake: 2.0,
+        current_stake: 2.0,
+        step: 0,
+        cum_loss: 0,
+        take_profit: 25,
+        stop_loss: 30,
+        net_pnl: 14.2,
+        trades_count: 11,
+        wins_count: 10,
+        started_at: "2027-01-01T06:10:00Z",
+        config: { contract_type: "DIGITDIFF", strategy: "martingale" },
+      },
+    ],
+    trades: [
+      {
+        id: 9001,
+        session_id: 501,
+        user_id: 101,
+        bot_slug: "digit-pulse",
+        bot_name: "Digit Pulse",
+        account_login_id: "CR9021844",
+        deriv_contract_id: "2681904412",
+        market: "1HZ100V",
+        contract_type: "DIGITDIFF",
+        barrier: "4",
+        duration: 1,
+        duration_unit: "t",
+        buy_price: 2.0,
+        payout: 2.18,
+        profit: 0.18,
+        status: "won",
+        executed_at: "2027-01-01T06:35:00Z",
+      },
+    ],
+    subscriptions: [
+      {
+        id: 301,
+        user_id: 101,
+        strategy_id: 1,
+        strategy_name: "V100 Cold Differs Shield",
+        account_login_id: "CR9021844",
+        stake_override: 1.5,
+        take_profit: 20,
+        stop_loss: 15,
+        status: "active",
+        net_pnl: 8.4,
+      },
+    ],
+    auditLogs: [
+      {
+        id: 7001,
+        user_id: 101,
+        action: "bot_start",
+        resource_type: "bot_session",
+        resource_id: "501",
+        account_login_id: "CR9021844",
+        ip_address: "192.0.2.14",
+        detail_json: JSON.stringify({ bot_slug: "digit-pulse", confirm_real: true }),
+        created_at: "2027-01-01T06:10:00Z",
+      },
+    ],
+  },
+  {
+    user: {
+      id: 102,
+      deriv_user_id: "VR7710293",
+      email: "nimali.fx@example.com",
+      display_name: "Nimali Jayawardena",
+      role: "user",
+      is_active: true,
+      created_at: "2026-12-03T11:20:00Z",
+      last_login_at: "2027-01-01T05:15:00Z",
+      needs_reconnect: true,
+      active_account: {
+        login_id: "VRTC7710293",
+        account_type: "demo",
+        currency: "USD",
+        is_active: true,
+        needs_reconnect: true,
+        sandbox_balance: 10420.0,
+      },
+      accounts: [
+        {
+          login_id: "VRTC7710293",
+          account_type: "demo",
+          currency: "USD",
+          is_active: true,
+          needs_reconnect: true,
+          sandbox_balance: 10420.0,
+        },
+      ],
+    },
+    source: "adapter_preview",
+    sessions: [],
+    trades: [
+      {
+        id: 9002,
+        user_id: 102,
+        bot_slug: "growth-engine",
+        bot_name: "Growth Engine",
+        account_login_id: "VRTC7710293",
+        deriv_contract_id: "SANDBOX-ACCU-8812",
+        market: "1HZ100V",
+        contract_type: "ACCU",
+        duration: 1,
+        duration_unit: "t",
+        buy_price: 10.0,
+        payout: 12.6,
+        profit: 2.6,
+        status: "won",
+        executed_at: "2027-01-01T05:12:00Z",
+      },
+    ],
+    subscriptions: [
+      {
+        id: 302,
+        user_id: 102,
+        strategy_id: 2,
+        strategy_name: "Accumulator 2% Compounder",
+        account_login_id: "VRTC7710293",
+        stake_override: 2.0,
+        take_profit: 15,
+        stop_loss: 10,
+        status: "paused_tp",
+        net_pnl: 15.2,
+      },
+    ],
+    auditLogs: [
+      {
+        id: 7002,
+        user_id: 102,
+        action: "oauth_reconnect_flagged",
+        resource_type: "deriv_account",
+        resource_id: "VRTC7710293",
+        account_login_id: "VRTC7710293",
+        ip_address: "198.51.100.8",
+        detail_json: JSON.stringify({ reason: "Deriv token expired" }),
+        created_at: "2027-01-01T05:14:00Z",
+      },
+    ],
+  },
+  {
+    user: {
+      id: 103,
+      deriv_user_id: "CR5501928",
+      email: "rohan.quant@example.com",
+      display_name: "Rohan Silva",
+      role: "user",
+      is_active: false,
+      created_at: "2026-10-21T16:00:00Z",
+      last_login_at: "2026-12-29T19:45:00Z",
+      needs_reconnect: true,
+      active_account: {
+        login_id: "CR5501928",
+        account_type: "real",
+        currency: "USD",
+        is_active: true,
+        needs_reconnect: true,
+      },
+      accounts: [
+        {
+          login_id: "CR5501928",
+          account_type: "real",
+          currency: "USD",
+          is_active: true,
+          needs_reconnect: true,
+        },
+      ],
+    },
+    source: "adapter_preview",
+    sessions: [],
+    trades: [],
+    subscriptions: [],
+    auditLogs: [
+      {
+        id: 7003,
+        user_id: 103,
+        action: "admin_suspend_preview",
+        resource_type: "user",
+        resource_id: "103",
+        account_login_id: "CR5501928",
+        ip_address: "203.0.113.42",
+        detail_json: JSON.stringify({ reason: "Rate limit abuse review" }),
+        created_at: "2026-12-29T20:00:00Z",
+      },
+    ],
+  },
+];
+
+export function readAdminUsersDraft(): AdminUsersDraftState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(USERS_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as AdminUsersDraftState;
+  } catch {
+    return {};
+  }
+}
+
+export function writeAdminUsersDraft(
+  patch: AdminUsersDraftState
+): AdminUsersDraftState {
+  const prev = readAdminUsersDraft();
+  const next: AdminUsersDraftState = {
+    overridesByUserId: {
+      ...(prev.overridesByUserId ?? {}),
+      ...(patch.overridesByUserId ?? {}),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(USERS_DRAFT_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function clearAdminUsersDraft(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(USERS_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applyUserDraftOverrides(
+  entry: TraderDirectoryEntry,
+  draft: AdminUsersDraftState
+): TraderDirectoryEntry {
+  const ov = draft.overridesByUserId?.[entry.user.id];
+  if (!ov) return entry;
+
+  const accounts: DerivAccountDto[] = entry.user.accounts.map((acc) => ({
+    ...acc,
+    needs_reconnect:
+      ov.accountReconnect?.[acc.login_id] !== undefined
+        ? ov.accountReconnect[acc.login_id]
+        : acc.needs_reconnect,
+    sandbox_balance:
+      acc.account_type === "demo" && ov.sandboxBalances?.[acc.login_id] !== undefined
+        ? ov.sandboxBalances[acc.login_id]
+        : acc.sandbox_balance,
+  }));
+
+  const active =
+    accounts.find((a) => a.is_active) ?? accounts[0] ?? entry.user.active_account ?? null;
+
+  return {
+    ...entry,
+    user: {
+      ...entry.user,
+      role: ov.role ?? entry.user.role,
+      is_active: ov.is_active !== undefined ? ov.is_active : entry.user.is_active,
+      accounts,
+      active_account: active,
+      needs_reconnect: accounts.some((a) => a.needs_reconnect),
+    },
+    auditLogs: [...(ov.auditEntries ?? []), ...entry.auditLogs],
+  };
+}
+
+export async function fetchTraderDirectory(): Promise<{
+  traders: TraderDirectoryEntry[];
+  hasDraft: boolean;
+  liveConnected: boolean;
+}> {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore.getState();
+  const canQueryAuth = Boolean(accessToken && rbacVerified && !isPreviewMode);
+  const draft = readAdminUsersDraft();
+  const hasDraft = Boolean(
+    draft.overridesByUserId && Object.keys(draft.overridesByUserId).length > 0
+  );
+
+  const list: TraderDirectoryEntry[] = [];
+  let liveConnected = false;
+
+  if (canQueryAuth) {
+    const [meRes, accRes, sessRes, trRes, subRes] = await Promise.allSettled([
+      adminFetch<UserProfileDto>("/api/v1/auth/me"),
+      adminFetch<DerivAccountDto[]>("/api/v1/accounts"),
+      adminFetch<BotSessionDto[]>("/api/v1/bots/sessions?limit=30"),
+      adminFetch<TradeSummaryDto>("/api/v1/trades?limit=60"),
+      adminFetch<CopySubscriptionDto[]>("/api/v1/copy-trading/subscriptions"),
+    ]);
+
+    if (meRes.status === "fulfilled") {
+      liveConnected = true;
+      const me = meRes.value;
+      const liveAccounts =
+        accRes.status === "fulfilled" ? accRes.value : me.accounts ?? [];
+      list.push({
+        user: {
+          ...me,
+          is_active: me.is_active ?? true,
+          accounts: liveAccounts,
+          active_account:
+            liveAccounts.find((a) => a.is_active) ?? me.active_account ?? null,
+        },
+        source: "live_session",
+        sessions: sessRes.status === "fulfilled" ? sessRes.value : [],
+        trades: trRes.status === "fulfilled" ? trRes.value.trades : [],
+        subscriptions: subRes.status === "fulfilled" ? subRes.value : [],
+        auditLogs: [],
+      });
+    }
+  }
+
+  for (const sample of PREVIEW_TRADERS) {
+    if (!list.some((item) => item.user.id === sample.user.id)) {
+      list.push(sample);
+    }
+  }
+
+  return {
+    traders: list.map((entry) => applyUserDraftOverrides(entry, draft)),
+    hasDraft,
+    liveConnected,
+  };
 }
