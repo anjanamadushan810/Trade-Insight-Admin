@@ -35,8 +35,16 @@ export function ConfirmDangerModal({
     if (!open) {
       setTyped("");
       setReason("");
+      return;
     }
-  }, [open]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onCancel]);
 
   if (!open) return null;
 

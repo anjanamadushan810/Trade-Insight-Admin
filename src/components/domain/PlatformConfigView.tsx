@@ -528,9 +528,14 @@ export function PlatformConfigView() {
               >
                 {bundle?.backendOnline ? "Live Read Synced" : "Backend Offline"}
               </span>
-              {hasDraft && (
+              {!isLiveAdmin && hasDraft && (
                 <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold text-[var(--ti-warning)]">
                   Adapter Preview Draft Active
+                </span>
+              )}
+              {isLiveAdmin && (
+                <span className="rounded-full bg-[#16A34A]/15 px-2.5 py-0.5 text-[10px] font-bold text-[var(--ti-profit)]">
+                  Live RBAC Mutation Connected
                 </span>
               )}
             </div>
@@ -538,10 +543,9 @@ export function PlatformConfigView() {
               Platform Guardrails, Deriv OAuth &amp; Announcements
             </h1>
             <p className="max-w-3xl text-xs text-[var(--ti-text-secondary)]">
-              Reads live <code>GET /api/v1/platform/bootstrap</code>,{" "}
-              <code>GET /api/v1/deriv/apps</code>, and <code>GET /api/v1/deriv/oauth/client</code>.
-              Write changes stage safely in the Frontend Adapter Preview until backend admin
-              mutation routes are added.
+              {isLiveAdmin
+                ? "Reads and persists platform guardrails, maintenance mode, Deriv OAuth apps, and announcements directly via live RBAC-protected backend endpoints."
+                : "Reads public bootstrap & Deriv OAuth endpoints while staging changes locally in the Frontend Adapter Preview when running without a live Admin session."}
             </p>
           </div>
 
@@ -612,8 +616,14 @@ export function PlatformConfigView() {
               <SlidersHorizontal className="h-4 w-4 text-[#FF5416]" />
               <h2 className="text-sm font-extrabold">Global SiteSettings &amp; Risk Ceiling</h2>
             </div>
-            <span className="rounded-md bg-[var(--ti-bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--ti-text-muted)]">
-              Endpoint Pending · Adapter Preview
+            <span
+              className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                isLiveAdmin
+                  ? "bg-[#16A34A]/15 text-[var(--ti-profit)]"
+                  : "bg-[var(--ti-bg-elevated)] text-[var(--ti-text-muted)]"
+              }`}
+            >
+              {isLiveAdmin ? "Live Backend Sync" : "Endpoint Pending · Adapter Preview"}
             </span>
           </div>
 
@@ -771,7 +781,7 @@ export function PlatformConfigView() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF5416] px-4 py-2 text-xs font-extrabold text-white transition hover:brightness-110"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>Stage Guardrails</span>
+              <span>{isLiveAdmin ? "Save Guardrails" : "Stage Guardrails"}</span>
             </button>
           </div>
         </form>
@@ -1258,7 +1268,7 @@ export function PlatformConfigView() {
                   type="submit"
                   className="rounded-xl bg-[#FF5416] px-4 py-1.5 text-xs font-extrabold text-white"
                 >
-                  Stage Announcement
+                  {isLiveAdmin ? "Save Announcement" : "Stage Announcement"}
                 </button>
               </div>
             </div>
@@ -1341,7 +1351,9 @@ export function PlatformConfigView() {
           })}
           {announcements.length === 0 && (
             <p className="text-xs text-[var(--ti-text-muted)]">
-              No announcements staged or returned by backend.
+              {isLiveAdmin
+                ? "No announcements returned by backend."
+                : "No announcements staged or returned by backend."}
             </p>
           )}
         </div>

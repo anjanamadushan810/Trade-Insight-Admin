@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ConfirmDangerModal } from "@/components/ui/ConfirmDangerModal";
+import { JsonDrawer } from "@/components/ui/JsonDrawer";
 import {
   fetchTraderInspector360,
   forceAdminAccountReconnect,
@@ -31,6 +32,7 @@ import {
   type TraderDirectoryEntry,
 } from "@/services/adminApi";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
+import type { AuditLogDto } from "@/types/admin";
 
 type InspectorTab = "sessions" | "trades" | "subscriptions" | "audit";
 
@@ -54,6 +56,7 @@ export function TraderInspectorView() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
   const [sandboxEdits, setSandboxEdits] = useState<Record<string, string>>({});
+  const [selectedAudit, setSelectedAudit] = useState<AuditLogDto | null>(null);
 
   const loadTrader = useCallback(async () => {
     if (!Number.isInteger(targetId) || targetId <= 0) {
@@ -505,7 +508,7 @@ export function TraderInspectorView() {
                         onClick={() => handleSaveSandboxBalance(acc.login_id)}
                         className="rounded-lg bg-[#16A34A] px-2.5 py-1 text-[11px] font-bold text-white"
                       >
-                        Stage
+                        {isLiveAdmin ? "Save" : "Stage"}
                       </button>
                     </div>
                   </div>
@@ -566,7 +569,7 @@ export function TraderInspectorView() {
                 }}
               >
                 <div>
-                  <span className="font-extrabold">{s.bot_slug}</span> &bull;{" "}
+                  <span className="font-extrabold">{s.bot_name || s.bot_slug}</span> &bull;{" "}
                   <span className="font-mono-num">{s.market}</span> &bull;{" "}
                   <span className="font-mono-num text-[var(--ti-text-muted)]">
                     {s.account_login_id}
@@ -602,14 +605,31 @@ export function TraderInspectorView() {
                 key={tr.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs"
                 style={{
-                  borderColor: "var(--ti-border-subtle)",
+                  borderColor: tr.high_risk_flag
+                    ? "rgba(220, 38, 38, 0.4)"
+                    : "var(--ti-border-subtle)",
                   backgroundColor: "var(--ti-bg-elevated)",
                 }}
               >
-                <div>
-                  <span className="font-extrabold">{tr.bot_name || tr.bot_slug || "Terminal"}</span>{" "}
-                  &bull; <span className="font-mono-num">{tr.market}</span> &bull;{" "}
-                  <span className="font-mono-num">{tr.contract_type}</span>
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-extrabold">{tr.bot_name || tr.bot_slug || "Terminal"}</span>{" "}
+                    &bull; <span className="font-mono-num">{tr.market}</span> &bull;{" "}
+                    <span className="font-mono-num">{tr.contract_type}</span>
+                    {tr.high_risk_flag && (
+                      <span
+                        title={tr.risk_alert ?? "Flagged high-risk trade"}
+                        className="inline-flex items-center gap-1 rounded bg-[#DC2626]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--ti-danger)]"
+                      >
+                        <AlertTriangle className="h-3 w-3" />
+                        <span>{tr.risk_alert || "HIGH RISK"}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-num text-[10.5px] text-[var(--ti-text-muted)]">
+                    {tr.deriv_contract_id ? `Contract #${tr.deriv_contract_id} · ` : ""}
+                    {new Date(tr.executed_at).toLocaleString()}
+                  </div>
                 </div>
                 <div className="flex items-center gap-3 font-mono-num">
                   <span>Stake ${tr.buy_price.toFixed(2)}</span>
@@ -679,11 +699,25 @@ export function TraderInspectorView() {
                     <ShieldAlert className="h-3.5 w-3.5" />
                     {log.action}
                   </span>
-                  <span className="font-mono-num text-[10.5px] text-[var(--ti-text-muted)]">
-                    {new Date(log.created_at).toLocaleString()}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-num text-[10.5px] text-[var(--ti-text-muted)]">
+                      {new Date(log.created_at).toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAudit(log)}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition hover:border-[#FF5416]"
+                      style={{
+                        borderColor: "var(--ti-border-subtle)",
+                        backgroundColor: "var(--ti-bg-surface)",
+                      }}
+                    >
+                      <FileSearch className="h-3 w-3" />
+                      <span>Inspect JSON</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="font-mono-num text-[11px] text-[var(--ti-text-secondary)] break-all">
+                <div className="font-mono-num text-[11px] text-[var(--ti-text-secondary)] truncate">
                   {log.detail_json}
                 </div>
               </div>
@@ -728,6 +762,18 @@ export function TraderInspectorView() {
         tone={modal?.kind === "role" ? "warning" : "danger"}
         onCancel={() => setModal(null)}
         onConfirm={handleConfirmModal}
+      />
+
+      <JsonDrawer
+        open={selectedAudit !== null}
+        title={selectedAudit?.action ?? "Audit Detail"}
+        subtitle={
+          selectedAudit
+            ? `${selectedAudit.resource_type}${selectedAudit.resource_id ? ` #${selectedAudit.resource_id}` : ""} · ${new Date(selectedAudit.created_at).toLocaleString()}`
+            : undefined
+        }
+        jsonString={selectedAudit?.detail_json ?? "{}"}
+        onClose={() => setSelectedAudit(null)}
       />
     </div>
   );
