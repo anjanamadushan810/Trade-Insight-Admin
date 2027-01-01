@@ -93,7 +93,7 @@ const GOVERNANCE_NAV: AdminNavItem[] = [
     href: "/platform-config",
     icon: SlidersHorizontal,
     iconColor: "text-[#EC4899]",
-    badge: "A3",
+    badge: "LIVE",
   },
   {
     label: "Security Audit Logs",
