@@ -69,7 +69,7 @@ const OPERATIONS_NAV: AdminNavItem[] = [
     href: "/catalog",
     icon: Store,
     iconColor: "text-[#F43F5E]",
-    badge: "A4",
+    badge: "LIVE",
   },
   {
     label: "Copy Trading Ops",

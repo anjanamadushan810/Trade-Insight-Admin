@@ -3,6 +3,7 @@ import { fetchBackendHealth, fetchPublicBootstrap } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type {
   BackendHealth,
+  BotCatalogItemDto,
   BotPresetDto,
   BotSessionDto,
   CopyStrategyDto,
@@ -241,6 +242,72 @@ export function clearAdminConfigDraft(): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(CONFIG_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface CatalogCmsBundle {
+  tools: BotCatalogItemDto[];
+  presets: BotPresetDto[];
+  backendOnline: boolean;
+}
+
+export interface AdminCatalogDraftState {
+  tools?: BotCatalogItemDto[];
+  presets?: BotPresetDto[];
+  updatedAt?: string;
+}
+
+const CATALOG_DRAFT_KEY = "ti-admin-catalog-drafts-v1";
+
+export async function fetchCatalogCmsBundle(): Promise<CatalogCmsBundle> {
+  const [bootRes, presetsRes] = await Promise.allSettled([
+    fetchPublicBootstrap(),
+    adminFetch<BotPresetDto[]>("/api/v1/store/presets", { skipAuth: true }, false),
+  ]);
+
+  return {
+    tools: bootRes.status === "fulfilled" ? bootRes.value.tools : [],
+    presets: presetsRes.status === "fulfilled" ? presetsRes.value : [],
+    backendOnline:
+      bootRes.status === "fulfilled" || presetsRes.status === "fulfilled",
+  };
+}
+
+export function readAdminCatalogDraft(): AdminCatalogDraftState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CATALOG_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as AdminCatalogDraftState;
+  } catch {
+    return {};
+  }
+}
+
+export function writeAdminCatalogDraft(
+  patch: AdminCatalogDraftState
+): AdminCatalogDraftState {
+  const next: AdminCatalogDraftState = {
+    ...readAdminCatalogDraft(),
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(CATALOG_DRAFT_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function clearAdminCatalogDraft(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(CATALOG_DRAFT_KEY);
   } catch {
     // ignore storage errors
   }
