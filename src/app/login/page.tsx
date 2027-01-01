@@ -7,17 +7,24 @@ import {
   AlertTriangle,
   ArrowRight,
   Eye,
+  EyeOff,
   KeyRound,
   Loader2,
+  Lock,
+  Mail,
   Moon,
   ShieldCheck,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { AdminLogo } from "@/components/brand/AdminLogo";
 import { API_BASE_URL } from "@/services/adminClient";
 import {
+  DEV_SAMPLE_ADMIN_EMAIL,
+  DEV_SAMPLE_ADMIN_PASSWORD,
   fetchBackendHealth,
   isLocalPreviewAllowed,
+  loginWithDevSampleCredentials,
   verifyAdminAccessToken,
 } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
@@ -27,8 +34,12 @@ import type { BackendHealth } from "@/types/admin";
 export default function AdminLoginPage() {
   const router = useRouter();
   const { theme, toggleTheme } = useAdminUiStore();
-  const { hydrated, accessToken, rbacVerified, isPreviewMode, setPreviewSession } =
-    useAdminAuthStore();
+  const { hydrated, accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
+
+  const [authTab, setAuthTab] = useState<"credentials" | "jwt">("credentials");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const [tokenInput, setTokenInput] = useState("");
   const [refreshInput, setRefreshInput] = useState("");
@@ -39,7 +50,11 @@ export default function AdminLoginPage() {
   const [previewAllowed, setPreviewAllowed] = useState(false);
 
   useEffect(() => {
-    setPreviewAllowed(isLocalPreviewAllowed());
+    const allowed = isLocalPreviewAllowed();
+    setPreviewAllowed(allowed);
+    if (!allowed) {
+      setAuthTab("jwt");
+    }
     fetchBackendHealth()
       .then((h) => setHealth(h))
       .catch(() => setHealth(null))
@@ -52,6 +67,23 @@ export default function AdminLoginPage() {
       router.replace("/");
     }
   }, [hydrated, accessToken, rbacVerified, isPreviewMode, router]);
+
+  function handleCredentialLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      loginWithDevSampleCredentials(email, password);
+      router.replace("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid admin credentials.");
+    }
+  }
+
+  function handleFillSample() {
+    setEmail(DEV_SAMPLE_ADMIN_EMAIL);
+    setPassword(DEV_SAMPLE_ADMIN_PASSWORD);
+    setError(null);
+  }
 
   async function handleJwtLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -69,12 +101,6 @@ export default function AdminLoginPage() {
     } finally {
       setBusy(false);
     }
-  }
-
-  function handleEnterPreview() {
-    if (!previewAllowed) return;
-    setPreviewSession();
-    router.replace("/");
   }
 
   return (
@@ -124,9 +150,9 @@ export default function AdminLoginPage() {
               </h1>
               <p className="text-xs leading-relaxed text-slate-300">
                 Isolated administrative surface connected to{" "}
-                <code className="text-[#FF7A45]">Trade-Insight-Backend</code>. Access
-                requires a backend-signed JWT with{" "}
-                <code className="text-white">role=&quot;admin&quot;</code>.
+                <code className="text-[#FF7A45]">Trade-Insight-Backend</code>. Use dev
+                sample credentials on localhost or verify a backend-issued{" "}
+                <code className="text-white">role=&quot;admin&quot;</code> JWT.
               </p>
             </div>
           </div>
@@ -167,14 +193,59 @@ export default function AdminLoginPage() {
 
         {/* Right: Admin Sign-In Form */}
         <div className="flex flex-col justify-center gap-5 p-6 lg:col-span-7 lg:p-8">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight">
-              Verify Admin Session
-            </h2>
-            <p className="mt-1 text-xs text-[var(--ti-text-secondary)]">
-              Paste your backend-issued Admin Bearer JWT below to verify{" "}
-              <code>GET /api/v1/admin/status</code> and <code>GET /api/v1/auth/me</code>.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-extrabold tracking-tight">
+                Admin Sign-In
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ti-text-secondary)]">
+                Choose sample dev sign-in or live RBAC JWT verification.
+              </p>
+            </div>
+
+            {previewAllowed && (
+              <div
+                className="inline-flex rounded-xl border p-0.5 text-xs font-bold"
+                style={{
+                  borderColor: "var(--ti-border-subtle)",
+                  backgroundColor: "var(--ti-bg-elevated)",
+                }}
+                role="tablist"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authTab === "credentials"}
+                  onClick={() => {
+                    setAuthTab("credentials");
+                    setError(null);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 transition ${
+                    authTab === "credentials"
+                      ? "bg-[#FF5416] text-white"
+                      : "text-[var(--ti-text-secondary)]"
+                  }`}
+                >
+                  Email &amp; Password
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authTab === "jwt"}
+                  onClick={() => {
+                    setAuthTab("jwt");
+                    setError(null);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 transition ${
+                    authTab === "jwt"
+                      ? "bg-[#FF5416] text-white"
+                      : "text-[var(--ti-text-secondary)]"
+                  }`}
+                >
+                  Bearer JWT
+                </button>
+              </div>
+            )}
           </div>
 
           {error && (
@@ -184,82 +255,175 @@ export default function AdminLoginPage() {
             </div>
           )}
 
-          <form onSubmit={(e) => void handleJwtLogin(e)} className="space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-access-token"
-                className="block text-xs font-bold text-[var(--ti-text-secondary)]"
-              >
-                Admin Access Token (Bearer JWT)
-              </label>
-              <textarea
-                id="admin-access-token"
-                rows={3}
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-                className="w-full rounded-xl border px-3 py-2 font-mono-num text-xs outline-none transition focus:border-[#FF5416]"
-                style={{
-                  borderColor: "var(--ti-border-subtle)",
-                  backgroundColor: "var(--ti-bg-elevated)",
-                }}
-              />
-            </div>
+          {authTab === "credentials" && previewAllowed ? (
+            <form onSubmit={handleCredentialLogin} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-email"
+                  className="block text-xs font-bold text-[var(--ti-text-secondary)]"
+                >
+                  Admin Email
+                </label>
+                <div
+                  className="flex items-center gap-2 rounded-xl border px-3 py-2 focus-within:border-[#FF5416]"
+                  style={{
+                    borderColor: "var(--ti-border-subtle)",
+                    backgroundColor: "var(--ti-bg-elevated)",
+                  }}
+                >
+                  <Mail className="h-4 w-4 text-[var(--ti-text-muted)]" />
+                  <input
+                    id="admin-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@tradeinsight.local"
+                    className="w-full bg-transparent text-xs outline-none"
+                  />
+                </div>
+              </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="admin-refresh-token"
-                className="block text-xs font-bold text-[var(--ti-text-secondary)]"
-              >
-                Refresh Token (Optional — enables auto-rotation)
-              </label>
-              <input
-                id="admin-refresh-token"
-                type="password"
-                value={refreshInput}
-                onChange={(e) => setRefreshInput(e.target.value)}
-                placeholder="Optional refresh JWT"
-                className="w-full rounded-xl border px-3 py-2 font-mono-num text-xs outline-none transition focus:border-[#FF5416]"
-                style={{
-                  borderColor: "var(--ti-border-subtle)",
-                  backgroundColor: "var(--ti-bg-elevated)",
-                }}
-              />
-            </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-password"
+                  className="block text-xs font-bold text-[var(--ti-text-secondary)]"
+                >
+                  Password
+                </label>
+                <div
+                  className="flex items-center gap-2 rounded-xl border px-3 py-2 focus-within:border-[#FF5416]"
+                  style={{
+                    borderColor: "var(--ti-border-subtle)",
+                    backgroundColor: "var(--ti-bg-elevated)",
+                  }}
+                >
+                  <Lock className="h-4 w-4 text-[var(--ti-text-muted)]" />
+                  <input
+                    id="admin-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter admin password"
+                    className="w-full bg-transparent text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="text-[var(--ti-text-muted)] hover:text-[var(--ti-text-primary)]"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
 
-            <button
-              type="submit"
-              disabled={busy || !tokenInput.trim()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(255,84,22,0.5)] transition hover:brightness-110 disabled:opacity-50"
-            >
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <KeyRound className="h-4 w-4" />
-              )}
-              <span>{busy ? "Verifying RBAC Claim..." : "Verify & Enter Control Plane"}</span>
-              {!busy && <ArrowRight className="h-3.5 w-3.5" />}
-            </button>
-          </form>
-
-          {previewAllowed && (
-            <div
-              className="border-t pt-4"
-              style={{ borderColor: "var(--ti-border-subtle)" }}
-            >
               <button
-                type="button"
-                onClick={handleEnterPreview}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold text-[var(--ti-text-secondary)] transition hover:border-[var(--ti-border-strong)] hover:text-[var(--ti-text-primary)]"
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(255,84,22,0.5)] transition hover:brightness-110"
+              >
+                <span>Sign In to Admin Portal</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Sample Credentials Helper (Dev/Localhost Only) */}
+              <div
+                className="rounded-xl border p-3.5 space-y-2 text-xs"
                 style={{
-                  borderColor: "var(--ti-border-subtle)",
+                  borderColor: "rgba(245, 158, 11, 0.35)",
                   backgroundColor: "var(--ti-bg-elevated)",
                 }}
               >
-                <Eye className="h-4 w-4 text-[#F59E0B]" />
-                <span>Open Local UI Preview (Dev Only · Read-Only Public APIs)</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--ti-warning)]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Dev Sample Credentials (Localhost Only)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleFillSample}
+                    className="rounded-lg bg-[#FF5416]/15 px-2.5 py-1 text-[11px] font-bold text-[#FF5416] hover:bg-[#FF5416]/25 transition"
+                  >
+                    Auto-Fill
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-1 font-mono-num text-[11px] sm:grid-cols-2">
+                  <div>
+                    <span className="text-[var(--ti-text-muted)]">Email: </span>
+                    <span className="font-bold">{DEV_SAMPLE_ADMIN_EMAIL}</span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--ti-text-muted)]">Password: </span>
+                    <span className="font-bold">{DEV_SAMPLE_ADMIN_PASSWORD}</span>
+                  </div>
+                </div>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleJwtLogin(e)} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-access-token"
+                  className="block text-xs font-bold text-[var(--ti-text-secondary)]"
+                >
+                  Admin Access Token (Bearer JWT)
+                </label>
+                <textarea
+                  id="admin-access-token"
+                  rows={3}
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                  className="w-full rounded-xl border px-3 py-2 font-mono-num text-xs outline-none transition focus:border-[#FF5416]"
+                  style={{
+                    borderColor: "var(--ti-border-subtle)",
+                    backgroundColor: "var(--ti-bg-elevated)",
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="admin-refresh-token"
+                  className="block text-xs font-bold text-[var(--ti-text-secondary)]"
+                >
+                  Refresh Token (Optional — enables auto-rotation)
+                </label>
+                <input
+                  id="admin-refresh-token"
+                  type="password"
+                  value={refreshInput}
+                  onChange={(e) => setRefreshInput(e.target.value)}
+                  placeholder="Optional refresh JWT"
+                  className="w-full rounded-xl border px-3 py-2 font-mono-num text-xs outline-none transition focus:border-[#FF5416]"
+                  style={{
+                    borderColor: "var(--ti-border-subtle)",
+                    backgroundColor: "var(--ti-bg-elevated)",
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || !tokenInput.trim()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(255,84,22,0.5)] transition hover:brightness-110 disabled:opacity-50"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <KeyRound className="h-4 w-4" />
+                )}
+                <span>
+                  {busy ? "Verifying RBAC Claim..." : "Verify & Enter Control Plane"}
+                </span>
+                {!busy && <ArrowRight className="h-3.5 w-3.5" />}
               </button>
-            </div>
+            </form>
           )}
         </div>
       </div>

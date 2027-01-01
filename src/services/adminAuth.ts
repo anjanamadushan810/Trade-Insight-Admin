@@ -101,6 +101,9 @@ export async function fetchPublicBootstrap(): Promise<PlatformBootstrapDto> {
   );
 }
 
+export const DEV_SAMPLE_ADMIN_EMAIL = "admin@tradeinsight.local";
+export const DEV_SAMPLE_ADMIN_PASSWORD = "Admin@TradeInsight2027";
+
 export function isLocalPreviewAllowed(): boolean {
   if (typeof window === "undefined") {
     return process.env.NODE_ENV === "development";
@@ -111,4 +114,19 @@ export function isLocalPreviewAllowed(): boolean {
     host === "localhost" ||
     host === "127.0.0.1"
   );
+}
+
+export function loginWithDevSampleCredentials(email: string, password: string): void {
+  if (!isLocalPreviewAllowed()) {
+    throw new Error(
+      "Dev sample credentials are disabled outside local development. Use a backend-issued RBAC Admin JWT."
+    );
+  }
+  if (
+    email.trim().toLowerCase() !== DEV_SAMPLE_ADMIN_EMAIL.toLowerCase() ||
+    password !== DEV_SAMPLE_ADMIN_PASSWORD
+  ) {
+    throw new Error("Invalid sample admin email or password.");
+  }
+  useAdminAuthStore.getState().setPreviewSession();
 }

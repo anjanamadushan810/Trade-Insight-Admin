@@ -26,8 +26,8 @@ interface AdminAuthState {
 const PREVIEW_ADMIN_USER: UserProfileDto = {
   id: 0,
   deriv_user_id: "ADMIN_PREVIEW",
-  email: "admin-preview@tradeinsight.local",
-  display_name: "Admin UI Preview",
+  email: "admin@tradeinsight.local",
+  display_name: "Trade Insight Admin",
   role: "admin",
   is_active: true,
   active_account: null,
