@@ -20,8 +20,10 @@ import {
   clearAdminFleetDraft,
   controlBotSession,
   fetchBotFleetBundle,
+  triggerAdminKillSwitch,
   type FleetSessionRecord,
 } from "@/services/adminApi";
+import { useAdminAuthStore } from "@/stores/adminAuthStore";
 
 export function BotFleetView() {
   const [sessions, setSessions] = useState<FleetSessionRecord[]>([]);
@@ -112,14 +114,31 @@ export function BotFleetView() {
   }
 
   async function handleKillSwitch(reason: string) {
+    const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore.getState();
+    const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
+    setKillSwitchOpen(false);
+    setFeedback(null);
+
+    if (isLiveAdmin) {
+      try {
+        const res = await triggerAdminKillSwitch(reason);
+        setFeedback(
+          `Global Kill-Switch executed on backend: ${res.stopped_count} session(s) halted (Reason: "${reason}").`
+        );
+        await loadFleet();
+        return;
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : "Kill-switch failed.");
+        return;
+      }
+    }
+
     const activeOnes = sessions.filter(
       (s) => s.status === "running" || s.status === "paused"
     );
-    setKillSwitchOpen(false);
-    setFeedback(null);
     for (const s of activeOnes) {
       try {
-        await controlBotSession(s, "stop");
+        await controlBotSession(s, "stop", reason);
       } catch {
         // continue stopping remaining sessions
       }

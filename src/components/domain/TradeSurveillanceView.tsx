@@ -76,7 +76,7 @@ export function TradeSurveillanceView() {
     setExportNote(null);
     try {
       await downloadAdminTradesCsv();
-      setExportNote("Downloaded live trades CSV from GET /api/v1/trades/export.");
+      setExportNote("Downloaded live trades CSV from GET /api/v1/admin/trades/export.");
     } catch (err) {
       setExportNote(err instanceof Error ? err.message : "Backend CSV export unavailable.");
     }

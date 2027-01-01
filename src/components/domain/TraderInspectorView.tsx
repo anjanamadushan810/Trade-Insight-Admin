@@ -21,7 +21,11 @@ import {
 } from "lucide-react";
 import { ConfirmDangerModal } from "@/components/ui/ConfirmDangerModal";
 import {
-  fetchTraderDirectory,
+  fetchTraderInspector360,
+  forceAdminAccountReconnect,
+  patchAdminSandboxBalance,
+  patchAdminUserRole,
+  patchAdminUserStatus,
   readAdminUsersDraft,
   writeAdminUsersDraft,
   type TraderDirectoryEntry,
@@ -40,6 +44,8 @@ export function TraderInspectorView() {
   const params = useParams<{ id: string }>();
   const targetId = Number(params?.id);
   const currentAdmin = useAdminAuthStore((s) => s.user);
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
+  const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
 
   const [entry, setEntry] = useState<TraderDirectoryEntry | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,8 +57,7 @@ export function TraderInspectorView() {
   const loadTrader = useCallback(async () => {
     setLoading(true);
     try {
-      const { traders } = await fetchTraderDirectory();
-      const matched = traders.find((t) => t.user.id === targetId) ?? null;
+      const matched = await fetchTraderInspector360(targetId);
       setEntry(matched);
       if (matched) {
         const balances: Record<string, string> = {};
@@ -113,8 +118,32 @@ export function TraderInspectorView() {
     void loadTrader();
   }
 
-  function handleConfirmModal(reason: string) {
+  async function handleConfirmModal(reason: string) {
     if (!modal || !entry) return;
+
+    if (isLiveAdmin) {
+      try {
+        if (modal.kind === "status") {
+          await patchAdminUserStatus(entry.user.id, modal.nextActive, reason);
+          setFeedback(
+            `User ${modal.nextActive ? "reactivated" : "suspended"} in backend (AuditLog recorded).`
+          );
+        } else if (modal.kind === "role") {
+          await patchAdminUserRole(entry.user.id, modal.nextRole, reason);
+          setFeedback(`Role updated to '${modal.nextRole}' in backend (AuditLog recorded).`);
+        } else if (modal.kind === "reconnect") {
+          await forceAdminAccountReconnect(modal.loginId, reason);
+          setFeedback(`Marked ${modal.loginId} as needs_reconnect=true in backend.`);
+        }
+        setModal(null);
+        await loadTrader();
+        return;
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : "Moderation update failed.");
+        setModal(null);
+        return;
+      }
+    }
 
     if (modal.kind === "status") {
       recordDraftOverride(
@@ -163,7 +192,7 @@ export function TraderInspectorView() {
     setModal(null);
   }
 
-  function handleSaveSandboxBalance(loginId: string) {
+  async function handleSaveSandboxBalance(loginId: string) {
     if (!entry) return;
     const raw = Number(sandboxEdits[loginId]);
     if (!Number.isFinite(raw) || raw < 0 || raw > 100000) {
@@ -171,6 +200,21 @@ export function TraderInspectorView() {
       return;
     }
     const rounded = Math.round(raw * 100) / 100;
+    if (isLiveAdmin) {
+      try {
+        await patchAdminSandboxBalance(
+          loginId,
+          rounded,
+          `Sandbox balance adjusted to $${rounded.toFixed(2)}`
+        );
+        setFeedback(`Demo balance for ${loginId} updated to $${rounded.toFixed(2)} in backend.`);
+        await loadTrader();
+        return;
+      } catch (err) {
+        setFeedback(err instanceof Error ? err.message : "Failed to update sandbox balance.");
+        return;
+      }
+    }
     recordDraftOverride(
       "admin_adjust_sandbox_balance",
       "deriv_account",

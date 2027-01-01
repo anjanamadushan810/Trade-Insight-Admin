@@ -20,12 +20,20 @@ import {
 import { ConfirmDangerModal } from "@/components/ui/ConfirmDangerModal";
 import {
   clearAdminConfigDraft,
+  createAdminAnnouncement,
+  createAdminDerivApp,
+  deleteAdminAnnouncement,
   fetchPlatformConfigBundle,
   readAdminConfigDraft,
+  saveAdminGuardrails,
+  toggleAdminMaintenance,
+  updateAdminAnnouncement,
+  updateAdminDerivApp,
   writeAdminConfigDraft,
   type PlatformConfigBundle,
   type PlatformGuardrailsDto,
 } from "@/services/adminApi";
+import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type { DerivAppDto, PlatformAnnouncementDto } from "@/types/admin";
 
 const DEFAULT_GUARDRAILS: PlatformGuardrailsDto = {
@@ -41,6 +49,9 @@ const DEFAULT_GUARDRAILS: PlatformGuardrailsDto = {
 const ANNOUNCEMENT_TAGS = ["NEW", "LIVE", "UPDATE", "SECURITY", "MAINTENANCE"];
 
 export function PlatformConfigView() {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
+  const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
+
   const [bundle, setBundle] = useState<PlatformConfigBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [guardrails, setGuardrails] = useState<PlatformGuardrailsDto>(DEFAULT_GUARDRAILS);
@@ -78,7 +89,7 @@ export function PlatformConfigView() {
     try {
       const nextBundle = await fetchPlatformConfigBundle();
       setBundle(nextBundle);
-      const draft = readAdminConfigDraft();
+      const draft = isLiveAdmin ? {} : readAdminConfigDraft();
       const draftExists = Boolean(
         draft.guardrails || draft.derivApps || draft.announcements
       );
@@ -102,17 +113,19 @@ export function PlatformConfigView() {
         ...(draft.guardrails ?? {}),
       });
       setDerivApps(draft.derivApps ?? nextBundle.derivApps);
-      setAnnouncements(draft.announcements ?? liveBoot?.announcements ?? []);
+      setAnnouncements(
+        draft.announcements ?? nextBundle.announcements ?? liveBoot?.announcements ?? []
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isLiveAdmin]);
 
   useEffect(() => {
     void syncFromBackend();
   }, [syncFromBackend]);
 
-  function handleSaveGuardrails(e: React.FormEvent) {
+  async function handleSaveGuardrails(e: React.FormEvent) {
     e.preventDefault();
     setValidationError(null);
     setStatusNote(null);
@@ -134,18 +147,52 @@ export function PlatformConfigView() {
       return;
     }
 
+    if (isLiveAdmin) {
+      try {
+        const updated = await saveAdminGuardrails({
+          platform_name: guardrails.platform_name.trim(),
+          default_stake: guardrails.default_stake,
+          max_stake: guardrails.max_stake,
+          default_take_profit: guardrails.default_take_profit,
+          default_stop_loss: guardrails.default_stop_loss,
+        });
+        setGuardrails(updated);
+        setStatusNote("Guardrails persisted to FastAPI SiteSetting & AuditLog.");
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to save guardrails.");
+        return;
+      }
+    }
+
     writeAdminConfigDraft({ guardrails });
     setHasDraft(true);
-    setStatusNote("Guardrails staged in Adapter Preview (awaiting backend admin write endpoint).");
+    setStatusNote("Guardrails staged in Adapter Preview.");
   }
 
-  function handleConfirmMaintenance(reason: string) {
+  async function handleConfirmMaintenance(reason: string) {
     const nextMode = !guardrails.maintenance_mode;
+    setValidationError(null);
+    setMaintenanceModalOpen(false);
+
+    if (isLiveAdmin) {
+      try {
+        await toggleAdminMaintenance(nextMode, reason);
+        await syncFromBackend();
+        setStatusNote(
+          `Maintenance mode ${nextMode ? "ENABLED" : "DISABLED"} in backend (AuditLog recorded).`
+        );
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to toggle maintenance.");
+        return;
+      }
+    }
+
     const updated = { ...guardrails, maintenance_mode: nextMode };
     setGuardrails(updated);
     writeAdminConfigDraft({ guardrails: updated });
     setHasDraft(true);
-    setMaintenanceModalOpen(false);
     setStatusNote(
       `Maintenance mode ${nextMode ? "ENABLED" : "DISABLED"} in Adapter Preview (Reason: "${reason}").`
     );
@@ -199,9 +246,39 @@ export function PlatformConfigView() {
     setAnnFormOpen(true);
   }
 
-  function handleSaveAnnouncement(e: React.FormEvent) {
+  async function handleSaveAnnouncement(e: React.FormEvent) {
     e.preventDefault();
     if (!annTitle.trim() || !annSummary.trim()) return;
+    setValidationError(null);
+
+    if (isLiveAdmin) {
+      try {
+        if (editingAnnId !== null) {
+          await updateAdminAnnouncement(editingAnnId, {
+            title: annTitle.trim(),
+            summary: annSummary.trim(),
+            tag: annTag,
+            target_route: annRoute.trim() || "/",
+            is_active: annActive,
+          });
+        } else {
+          await createAdminAnnouncement({
+            title: annTitle.trim(),
+            summary: annSummary.trim(),
+            tag: annTag,
+            target_route: annRoute.trim() || "/",
+            is_active: annActive,
+          });
+        }
+        setAnnFormOpen(false);
+        await syncFromBackend();
+        setStatusNote("Announcement saved to PostgreSQL/SQLite & AuditLog.");
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to save announcement.");
+        return;
+      }
+    }
 
     const nextList =
       editingAnnId !== null
@@ -237,7 +314,20 @@ export function PlatformConfigView() {
     setStatusNote("Announcement list staged in Adapter Preview.");
   }
 
-  function handleToggleAnnouncement(id: number) {
+  async function handleToggleAnnouncement(id: number) {
+    const target = announcements.find((a) => a.id === id);
+    if (!target) return;
+    if (isLiveAdmin) {
+      try {
+        await updateAdminAnnouncement(id, { is_active: target.is_active === false });
+        await syncFromBackend();
+        setStatusNote(`Announcement #${id} visibility updated in backend.`);
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to toggle announcement.");
+        return;
+      }
+    }
     const nextList = announcements.map((a) =>
       a.id === id ? { ...a, is_active: a.is_active === false } : a
     );
@@ -246,7 +336,18 @@ export function PlatformConfigView() {
     setHasDraft(true);
   }
 
-  function handleDeleteAnnouncement(id: number) {
+  async function handleDeleteAnnouncement(id: number) {
+    if (isLiveAdmin) {
+      try {
+        await deleteAdminAnnouncement(id);
+        await syncFromBackend();
+        setStatusNote(`Announcement #${id} deleted from backend.`);
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to delete announcement.");
+        return;
+      }
+    }
     const nextList = announcements.filter((a) => a.id !== id);
     setAnnouncements(nextList);
     writeAdminConfigDraft({ announcements: nextList });
@@ -279,12 +380,54 @@ export function PlatformConfigView() {
     setAppFormOpen(true);
   }
 
-  function handleSaveDerivApp(e: React.FormEvent) {
+  async function handleSaveDerivApp(e: React.FormEvent) {
     e.preventDefault();
     if (!appKey.trim() || !appName.trim() || !appId.trim()) return;
+    setValidationError(null);
+
+    const normalizedKey = appKey.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-");
+    if (isLiveAdmin) {
+      const secretPayload = clientSecretWriteOnly.trim();
+      try {
+        if (editingAppKey !== null) {
+          await updateAdminDerivApp(editingAppKey, {
+            name: appName.trim(),
+            app_id: appId.trim(),
+            client_id: clientId.trim(),
+            ...(secretPayload ? { client_secret: secretPayload } : {}),
+            redirect_uri: redirectUri.trim(),
+            scopes: scopes.trim() || "trade account_manage",
+            is_default: isDefaultApp,
+            is_active: true,
+          });
+        } else {
+          await createAdminDerivApp({
+            app_key: normalizedKey,
+            name: appName.trim(),
+            app_id: appId.trim(),
+            client_id: clientId.trim(),
+            ...(secretPayload ? { client_secret: secretPayload } : {}),
+            redirect_uri: redirectUri.trim(),
+            scopes: scopes.trim() || "trade account_manage",
+            is_default: isDefaultApp,
+            is_active: true,
+          });
+        }
+        setClientSecretWriteOnly("");
+        setAppFormOpen(false);
+        await syncFromBackend();
+        setStatusNote(
+          "Deriv OAuth App saved server-side (client_secret encrypted via AES-256-GCM & cleared from browser)."
+        );
+        return;
+      } catch (err) {
+        setValidationError(err instanceof Error ? err.message : "Failed to save Deriv App.");
+        return;
+      }
+    }
 
     const cleanRecord: DerivAppDto = {
-      app_key: appKey.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-"),
+      app_key: normalizedKey,
       name: appName.trim(),
       app_id: appId.trim(),
       client_id: clientId.trim(),

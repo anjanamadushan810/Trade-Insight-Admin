@@ -24,10 +24,16 @@ import {
 } from "@/lib/adminCatalog";
 import {
   clearAdminCatalogDraft,
+  createAdminPreset,
+  deleteAdminPreset,
   fetchCatalogCmsBundle,
   readAdminCatalogDraft,
+  reorderAdminCatalogBots,
+  updateAdminCatalogBot,
+  updateAdminPreset,
   writeAdminCatalogDraft,
 } from "@/services/adminApi";
+import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type { BotCatalogItemDto, BotPresetDto } from "@/types/admin";
 
 const BOT_CATEGORIES = [
@@ -68,6 +74,9 @@ function badgeGradient(badge?: string | null): string {
 }
 
 export function CatalogCmsView() {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
+  const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
+
   const [tools, setTools] = useState<BotCatalogItemDto[]>(FALLBACK_BOT_CATALOG);
   const [presets, setPresets] = useState<BotPresetDto[]>(FALLBACK_CURATED_PRESETS);
   const [backendOnline, setBackendOnline] = useState(false);
@@ -106,7 +115,7 @@ export function CatalogCmsView() {
     try {
       const bundle = await fetchCatalogCmsBundle();
       setBackendOnline(bundle.backendOnline);
-      const draft = readAdminCatalogDraft();
+      const draft = bundle.liveAdminConnected ? {} : readAdminCatalogDraft();
       const draftActive = Boolean(draft.tools || draft.presets);
       setHasDraft(draftActive);
 
@@ -164,7 +173,7 @@ export function CatalogCmsView() {
     setStatusNote(message);
   }
 
-  function handleMoveBot(slug: string, dir: -1 | 1) {
+  async function handleMoveBot(slug: string, dir: -1 | 1) {
     const ordered = [...tools].sort(
       (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
@@ -174,23 +183,69 @@ export function CatalogCmsView() {
     const [moved] = ordered.splice(idx, 1);
     ordered.splice(target, 0, moved);
     const reindexed = ordered.map((item, i) => ({ ...item, sort_order: i + 1 }));
+
+    if (isLiveAdmin) {
+      setErrorNote(null);
+      try {
+        const persisted = await reorderAdminCatalogBots(reindexed.map((t) => t.slug));
+        setTools(persisted);
+        setStatusNote(`Persisted catalog order for '${slug}' in backend.`);
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to reorder catalog.");
+        return;
+      }
+    }
     commitTools(reindexed, `Updated sort order for '${slug}' in Adapter Preview.`);
   }
 
-  function handleToggleBotEnabled(slug: string) {
+  async function handleToggleBotEnabled(slug: string) {
+    const current = tools.find((t) => t.slug === slug);
+    if (!current) return;
+    const nextEnabled = current.is_enabled === false;
+    if (isLiveAdmin) {
+      setErrorNote(null);
+      try {
+        const updated = await updateAdminCatalogBot(slug, { is_enabled: nextEnabled });
+        setTools((prev) => prev.map((t) => (t.slug === slug ? updated : t)));
+        setStatusNote(`Persisted visibility status for '${slug}' in backend.`);
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to update bot visibility.");
+        return;
+      }
+    }
     const next = tools.map((t) =>
-      t.slug === slug ? { ...t, is_enabled: t.is_enabled === false } : t
+      t.slug === slug ? { ...t, is_enabled: nextEnabled } : t
     );
     commitTools(next, `Toggled visibility status for '${slug}' in Adapter Preview.`);
   }
 
-  function handleSaveBotEdit(e: React.FormEvent) {
+  async function handleSaveBotEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingBot) return;
     setErrorNote(null);
     if (!editingBot.name.trim() || !editingBot.tagline.trim()) {
       setErrorNote("Bot name and tagline are required.");
       return;
+    }
+    if (isLiveAdmin) {
+      try {
+        const updated = await updateAdminCatalogBot(editingBot.slug, {
+          name: editingBot.name.trim(),
+          tagline: editingBot.tagline.trim(),
+          badge: editingBot.badge ?? null,
+          risk_level: editingBot.risk_level,
+          is_enabled: editingBot.is_enabled,
+        });
+        setTools((prev) => prev.map((t) => (t.slug === editingBot.slug ? updated : t)));
+        setStatusNote(`Saved catalog metadata for '${updated.name}' in backend.`);
+        setEditingBot(null);
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to save catalog edit.");
+        return;
+      }
     }
     const next = tools.map((t) =>
       t.slug === editingBot.slug ? { ...editingBot } : t
@@ -239,7 +294,7 @@ export function CatalogCmsView() {
     setPresetFormOpen(true);
   }
 
-  function handleSavePreset(e: React.FormEvent) {
+  async function handleSavePreset(e: React.FormEvent) {
     e.preventDefault();
     setErrorNote(null);
     const cleanSlug = pSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
@@ -277,6 +332,24 @@ export function CatalogCmsView() {
     const exists =
       editingPresetSlug !== null &&
       presets.some((item) => item.slug === editingPresetSlug);
+
+    if (isLiveAdmin) {
+      try {
+        if (exists && editingPresetSlug) {
+          await updateAdminPreset(editingPresetSlug, record);
+        } else {
+          await createAdminPreset({ ...record, is_active: true });
+        }
+        setPresetFormOpen(false);
+        await syncCatalog();
+        setStatusNote(`Saved preset '${record.name}' to DB & AuditLog.`);
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to save preset.");
+        return;
+      }
+    }
+
     const nextPresets = exists
       ? presets.map((item) => (item.slug === editingPresetSlug ? record : item))
       : [record, ...presets.filter((item) => item.slug !== cleanSlug)];
@@ -288,7 +361,19 @@ export function CatalogCmsView() {
     setStatusNote(`Saved preset '${record.name}' in Adapter Preview.`);
   }
 
-  function handleDeletePreset(slug: string) {
+  async function handleDeletePreset(slug: string) {
+    if (isLiveAdmin) {
+      setErrorNote(null);
+      try {
+        await deleteAdminPreset(slug);
+        await syncCatalog();
+        setStatusNote(`Deleted preset '${slug}' from DB.`);
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to delete preset.");
+        return;
+      }
+    }
     const nextPresets = presets.filter((p) => p.slug !== slug);
     setPresets(nextPresets);
     writeAdminCatalogDraft({ presets: nextPresets });

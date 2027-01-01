@@ -15,10 +15,14 @@ import {
 } from "lucide-react";
 import {
   clearAdminCopyDraft,
+  createAdminCopyStrategy,
   fetchCopyTradingAdminBundle,
+  toggleAdminCopySubscription,
+  updateAdminCopyStrategy,
   writeAdminCopyDraft,
   type CopyTradingAdminBundle,
 } from "@/services/adminApi";
+import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type { CopyStrategyDto } from "@/types/admin";
 
 function SparklineMini({ points, positive }: { points: number[]; positive: boolean }) {
@@ -51,6 +55,9 @@ function SparklineMini({ points, positive }: { points: number[]; positive: boole
 }
 
 export function CopyTradingAdminView() {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
+  const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
+
   const [bundle, setBundle] = useState<CopyTradingAdminBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -123,12 +130,47 @@ export function CopyTradingAdminView() {
     setFormOpen(true);
   }
 
-  function handleSaveStrategy(e: React.FormEvent) {
+  async function handleSaveStrategy(e: React.FormEvent) {
     e.preventDefault();
     const cleanSlug = sSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
     if (!cleanSlug || !sName.trim()) return;
 
     const existing = strategies.find((x) => x.slug === editingSlug);
+    if (isLiveAdmin) {
+      try {
+        if (existing && editingSlug) {
+          await updateAdminCopyStrategy(editingSlug, {
+            name: sName.trim(),
+            description: sDesc.trim(),
+            risk_level: sRisk,
+            win_rate: sWinRate,
+            total_pnl: sTotalPnl,
+            drawdown: sDrawdown,
+            is_featured: sFeatured,
+          });
+        } else {
+          await createAdminCopyStrategy({
+            slug: cleanSlug,
+            name: sName.trim(),
+            description: sDesc.trim(),
+            risk_level: sRisk,
+            win_rate: sWinRate,
+            total_pnl: sTotalPnl,
+            drawdown: sDrawdown,
+            is_featured: sFeatured,
+            is_active: true,
+          });
+        }
+        setFormOpen(false);
+        setStatusNote(`Saved copy strategy '${sName.trim()}' in backend & AuditLog.`);
+        await loadData();
+        return;
+      } catch (err) {
+        setStatusNote(err instanceof Error ? err.message : "Failed to save copy strategy.");
+        return;
+      }
+    }
+
     const nextItem: CopyStrategyDto = {
       id: existing?.id ?? Date.now(),
       slug: cleanSlug,
@@ -153,7 +195,20 @@ export function CopyTradingAdminView() {
     void loadData();
   }
 
-  function handleToggleFeatured(slug: string) {
+  async function handleToggleFeatured(slug: string) {
+    const target = strategies.find((s) => s.slug === slug);
+    if (!target) return;
+    if (isLiveAdmin) {
+      try {
+        await updateAdminCopyStrategy(slug, { is_featured: !target.is_featured });
+        setStatusNote(`Updated featured flag for '${slug}' in backend.`);
+        await loadData();
+        return;
+      } catch (err) {
+        setStatusNote(err instanceof Error ? err.message : "Failed to toggle featured flag.");
+        return;
+      }
+    }
     const nextList = strategies.map((s) =>
       s.slug === slug ? { ...s, is_featured: !s.is_featured } : s
     );
@@ -162,7 +217,18 @@ export function CopyTradingAdminView() {
     void loadData();
   }
 
-  function handleToggleSubStatus(id: number, currentStatus: string) {
+  async function handleToggleSubStatus(id: number, currentStatus: string) {
+    if (isLiveAdmin) {
+      try {
+        const res = await toggleAdminCopySubscription(id, "Admin subscription toggle");
+        setStatusNote(`Subscription #${id} updated to '${res.status}' in backend.`);
+        await loadData();
+        return;
+      } catch (err) {
+        setStatusNote(err instanceof Error ? err.message : "Failed to toggle subscription.");
+        return;
+      }
+    }
     const nextStatus = currentStatus === "active" ? "paused" : "active";
     writeAdminCopyDraft({ subStatusOverrides: { [id]: nextStatus } });
     setStatusNote(`Subscription #${id} staged to '${nextStatus}' in Adapter Preview.`);

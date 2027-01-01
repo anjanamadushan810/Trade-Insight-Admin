@@ -2,6 +2,7 @@ import { adminFetch } from "@/services/adminClient";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type {
   AdminStatusResponse,
+  AuthSessionDto,
   BackendHealth,
   PlatformBootstrapDto,
   UserProfileDto,
@@ -114,6 +115,39 @@ export function isLocalPreviewAllowed(): boolean {
     host === "localhost" ||
     host === "127.0.0.1"
   );
+}
+
+export async function loginWithCredentials(
+  email: string,
+  password: string
+): Promise<AuthSessionDto> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !password) {
+    throw new Error("Admin email and password are required.");
+  }
+
+  const session = await adminFetch<AuthSessionDto>(
+    "/api/v1/admin/auth/login",
+    {
+      method: "POST",
+      skipAuth: true,
+      body: JSON.stringify({ email: cleanEmail, password }),
+    },
+    false
+  );
+
+  if (session.user.role !== "admin") {
+    throw new Error("Access denied: admin role required.");
+  }
+
+  useAdminAuthStore.getState().setAdminSession({
+    accessToken: session.access_token,
+    refreshToken: session.refresh_token,
+    user: session.user,
+    adminSub: String(session.user.id),
+  });
+
+  return session;
 }
 
 export function loginWithDevSampleCredentials(email: string, password: string): void {

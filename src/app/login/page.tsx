@@ -24,6 +24,7 @@ import {
   DEV_SAMPLE_ADMIN_PASSWORD,
   fetchBackendHealth,
   isLocalPreviewAllowed,
+  loginWithCredentials,
   loginWithDevSampleCredentials,
   verifyAdminAccessToken,
 } from "@/services/adminAuth";
@@ -52,9 +53,6 @@ export default function AdminLoginPage() {
   useEffect(() => {
     const allowed = isLocalPreviewAllowed();
     setPreviewAllowed(allowed);
-    if (!allowed) {
-      setAuthTab("jwt");
-    }
     fetchBackendHealth()
       .then((h) => setHealth(h))
       .catch(() => setHealth(null))
@@ -68,14 +66,32 @@ export default function AdminLoginPage() {
     }
   }, [hydrated, accessToken, rbacVerified, isPreviewMode, router]);
 
-  function handleCredentialLogin(e: React.FormEvent) {
+  async function handleCredentialLogin(e: React.FormEvent) {
     e.preventDefault();
+    setBusy(true);
     setError(null);
     try {
-      loginWithDevSampleCredentials(email, password);
+      await loginWithCredentials(email, password);
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid admin credentials.");
+      setError(
+        err instanceof Error ? err.message : "Failed to sign in with Admin Backend."
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleOfflinePreview() {
+    setError(null);
+    try {
+      loginWithDevSampleCredentials(
+        email.trim() || DEV_SAMPLE_ADMIN_EMAIL,
+        password || DEV_SAMPLE_ADMIN_PASSWORD
+      );
+      router.replace("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid dev preview credentials.");
     }
   }
 
@@ -203,49 +219,47 @@ export default function AdminLoginPage() {
               </p>
             </div>
 
-            {previewAllowed && (
-              <div
-                className="inline-flex rounded-xl border p-0.5 text-xs font-bold"
-                style={{
-                  borderColor: "var(--ti-border-subtle)",
-                  backgroundColor: "var(--ti-bg-elevated)",
+            <div
+              className="inline-flex rounded-xl border p-0.5 text-xs font-bold"
+              style={{
+                borderColor: "var(--ti-border-subtle)",
+                backgroundColor: "var(--ti-bg-elevated)",
+              }}
+              role="tablist"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === "credentials"}
+                onClick={() => {
+                  setAuthTab("credentials");
+                  setError(null);
                 }}
-                role="tablist"
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  authTab === "credentials"
+                    ? "bg-[#FF5416] text-white"
+                    : "text-[var(--ti-text-secondary)]"
+                }`}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authTab === "credentials"}
-                  onClick={() => {
-                    setAuthTab("credentials");
-                    setError(null);
-                  }}
-                  className={`rounded-lg px-3 py-1.5 transition ${
-                    authTab === "credentials"
-                      ? "bg-[#FF5416] text-white"
-                      : "text-[var(--ti-text-secondary)]"
-                  }`}
-                >
-                  Email &amp; Password
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authTab === "jwt"}
-                  onClick={() => {
-                    setAuthTab("jwt");
-                    setError(null);
-                  }}
-                  className={`rounded-lg px-3 py-1.5 transition ${
-                    authTab === "jwt"
-                      ? "bg-[#FF5416] text-white"
-                      : "text-[var(--ti-text-secondary)]"
-                  }`}
-                >
-                  Bearer JWT
-                </button>
-              </div>
-            )}
+                Email &amp; Password
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === "jwt"}
+                onClick={() => {
+                  setAuthTab("jwt");
+                  setError(null);
+                }}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  authTab === "jwt"
+                    ? "bg-[#FF5416] text-white"
+                    : "text-[var(--ti-text-secondary)]"
+                }`}
+              >
+                Bearer JWT
+              </button>
+            </div>
           </div>
 
           {error && (
@@ -255,8 +269,8 @@ export default function AdminLoginPage() {
             </div>
           )}
 
-          {authTab === "credentials" && previewAllowed ? (
-            <form onSubmit={handleCredentialLogin} className="space-y-4">
+          {authTab === "credentials" ? (
+            <form onSubmit={(e) => void handleCredentialLogin(e)} className="space-y-4">
               <div className="space-y-1.5">
                 <label
                   htmlFor="admin-email"
@@ -325,44 +339,62 @@ export default function AdminLoginPage() {
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(255,84,22,0.5)] transition hover:brightness-110"
+                disabled={busy}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_10px_24px_-6px_rgba(255,84,22,0.5)] transition hover:brightness-110 disabled:opacity-50"
               >
-                <span>Sign In to Admin Portal</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                )}
+                <span>{busy ? "Authenticating Admin..." : "Sign In to Admin Portal"}</span>
               </button>
 
-              {/* Sample Credentials Helper (Dev/Localhost Only) */}
-              <div
-                className="rounded-xl border p-3.5 space-y-2 text-xs"
-                style={{
-                  borderColor: "rgba(245, 158, 11, 0.35)",
-                  backgroundColor: "var(--ti-bg-elevated)",
-                }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--ti-warning)]">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Dev Sample Credentials (Localhost Only)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleFillSample}
-                    className="rounded-lg bg-[#FF5416]/15 px-2.5 py-1 text-[11px] font-bold text-[#FF5416] hover:bg-[#FF5416]/25 transition"
-                  >
-                    Auto-Fill
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-1 font-mono-num text-[11px] sm:grid-cols-2">
-                  <div>
-                    <span className="text-[var(--ti-text-muted)]">Email: </span>
-                    <span className="font-bold">{DEV_SAMPLE_ADMIN_EMAIL}</span>
+              {previewAllowed && (
+                /* Sample Credentials Helper (Dev/Localhost Only) */
+                <div
+                  className="rounded-xl border p-3.5 space-y-2 text-xs"
+                  style={{
+                    borderColor: "rgba(245, 158, 11, 0.35)",
+                    backgroundColor: "var(--ti-bg-elevated)",
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-[var(--ti-warning)]">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Dev Sample Admin (Localhost Only)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleFillSample}
+                        className="rounded-lg bg-[#FF5416]/15 px-2.5 py-1 text-[11px] font-bold text-[#FF5416] hover:bg-[#FF5416]/25 transition"
+                      >
+                        Auto-Fill
+                      </button>
+                      {healthChecked && health?.status !== "ok" && (
+                        <button
+                          type="button"
+                          onClick={handleOfflinePreview}
+                          className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-[11px] font-bold text-[var(--ti-warning)] hover:bg-amber-500/10 transition"
+                        >
+                          Offline Preview
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[var(--ti-text-muted)]">Password: </span>
-                    <span className="font-bold">{DEV_SAMPLE_ADMIN_PASSWORD}</span>
+                  <div className="grid grid-cols-1 gap-1 font-mono-num text-[11px] sm:grid-cols-2">
+                    <div>
+                      <span className="text-[var(--ti-text-muted)]">Email: </span>
+                      <span className="font-bold">{DEV_SAMPLE_ADMIN_EMAIL}</span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--ti-text-muted)]">Password: </span>
+                      <span className="font-bold">{DEV_SAMPLE_ADMIN_PASSWORD}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </form>
           ) : (
             <form onSubmit={(e) => void handleJwtLogin(e)} className="space-y-4">

@@ -17,12 +17,14 @@ export interface AdminStatusResponse {
 
 export interface DerivAccountDto {
   login_id: string;
+  masked_login_id?: string;
   account_type: "demo" | "real" | string;
   currency: string;
   is_active: boolean;
   needs_reconnect: boolean;
   token_expires_at?: string | null;
   sandbox_balance?: number | null;
+  updated_at?: string | null;
 }
 
 export interface UserProfileDto {
@@ -66,6 +68,7 @@ export interface DerivAppDto {
   scopes: string;
   is_default: boolean;
   is_active?: boolean;
+  has_client_secret?: boolean;
 }
 
 export interface BotCatalogItemDto {
@@ -146,13 +149,18 @@ export interface CopyStrategyDto {
   drawdown: number;
   is_featured: boolean;
   is_active?: boolean;
+  subscribers_count?: number;
+  active_subscribers_count?: number;
   sparkline: number[];
 }
 
 export interface CopySubscriptionDto {
   id: number;
   user_id?: number;
+  user_display_name?: string | null;
+  user_deriv_id?: string | null;
   strategy_id: number;
+  strategy_slug?: string;
   strategy_name: string;
   account_login_id: string;
   stake_override: number;
@@ -165,8 +173,11 @@ export interface CopySubscriptionDto {
 export interface BotSessionDto {
   id: number;
   user_id?: number;
+  user_display_name?: string | null;
+  user_deriv_id?: string | null;
   account_login_id: string;
   bot_slug: string;
+  bot_name?: string | null;
   mode: string;
   market: string;
   status: string;
@@ -188,6 +199,8 @@ export interface TradeLogDto {
   id: number;
   session_id?: number | null;
   user_id?: number;
+  user_display_name?: string | null;
+  user_deriv_id?: string | null;
   bot_slug?: string | null;
   bot_name?: string | null;
   account_login_id?: string | null;
@@ -203,6 +216,8 @@ export interface TradeLogDto {
   status: string;
   executed_at: string;
   settled_at?: string | null;
+  high_risk_flag?: boolean;
+  risk_alert?: string | null;
 }
 
 export interface AuditLogDto {
@@ -215,4 +230,87 @@ export interface AuditLogDto {
   ip_address?: string | null;
   detail_json: string;
   created_at: string;
+}
+
+export interface AdminBotMetricDto {
+  bot_slug: string;
+  bot_name: string;
+  trades_count: number;
+  wins_count: number;
+  losses_count: number;
+  win_rate: number;
+  net_pnl: number;
+  active_sessions: number;
+}
+
+export interface AdminOverviewDto {
+  total_users: number;
+  active_users: number;
+  suspended_users: number;
+  total_accounts: number;
+  real_accounts: number;
+  demo_accounts: number;
+  reconnect_flagged_accounts: number;
+  running_sessions: number;
+  paused_sessions: number;
+  total_trades: number;
+  won_trades: number;
+  platform_net_pnl: number;
+  copy_strategies_count: number;
+  active_copy_subscriptions: number;
+  enabled_bots_count: number;
+  active_announcements_count: number;
+  maintenance_mode: boolean;
+  max_stake: number;
+  bot_metrics: AdminBotMetricDto[];
+}
+
+export interface AdminUserSummaryDto extends UserProfileDto {
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string;
+  running_sessions_count: number;
+  trades_count: number;
+  net_pnl: number;
+  active_subscriptions_count: number;
+}
+
+export interface AdminUsersListDto {
+  items: AdminUserSummaryDto[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminUser360Dto {
+  user: AdminUserSummaryDto;
+  accounts: DerivAccountDto[];
+  sessions: BotSessionDto[];
+  trades: TradeLogDto[];
+  subscriptions: CopySubscriptionDto[];
+  audit_logs: AuditLogDto[];
+}
+
+export interface AdminTradesListDto {
+  items: TradeLogDto[];
+  total: number;
+  total_volume: number;
+  net_pnl: number;
+  flagged_count: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminAuditLogsListDto {
+  items: AuditLogDto[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminKillSwitchOutDto {
+  status: string;
+  stopped_count: number;
+  reason: string;
+  executed_at: string;
 }

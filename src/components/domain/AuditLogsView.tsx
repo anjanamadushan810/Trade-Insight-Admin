@@ -13,7 +13,10 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { JsonDrawer } from "@/components/ui/JsonDrawer";
-import { fetchAuditLogsBundle } from "@/services/adminApi";
+import {
+  downloadAdminAuditLogs,
+  fetchLiveAuditLogsBundle,
+} from "@/services/adminApi";
 import { API_BASE_URL, adminFetch } from "@/services/adminClient";
 import { fetchBackendHealth } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
@@ -46,6 +49,7 @@ export function AuditLogsView() {
   const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore();
 
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
+  const [liveConnected, setLiveConnected] = useState(false);
   const [category, setCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [selectedLog, setSelectedLog] = useState<AuditLogDto | null>(null);
@@ -90,13 +94,14 @@ export function AuditLogsView() {
     }
   }, [accessToken, isPreviewMode]);
 
-  const loadLogs = useCallback(() => {
-    const res = fetchAuditLogsBundle();
+  const loadLogs = useCallback(async () => {
+    const res = await fetchLiveAuditLogsBundle({ category, search: query });
     setLogs(res.logs);
-  }, []);
+    setLiveConnected(res.liveConnected);
+  }, [category, query]);
 
   useEffect(() => {
-    loadLogs();
+    void loadLogs();
     void runDiagnostics();
   }, [loadLogs, runDiagnostics]);
 
@@ -115,7 +120,15 @@ export function AuditLogsView() {
     });
   }, [logs, category, query]);
 
-  function handleExportJson() {
+  async function handleExportJson() {
+    if (accessToken && rbacVerified && !isPreviewMode) {
+      try {
+        await downloadAdminAuditLogs("json", { category, search: query });
+        return;
+      } catch {
+        // fallback cleanly to filtered client export
+      }
+    }
     const blob = new Blob([JSON.stringify(filtered, null, 2)], {
       type: "application/json",
     });
@@ -129,7 +142,15 @@ export function AuditLogsView() {
     URL.revokeObjectURL(url);
   }
 
-  function handleExportCsv() {
+  async function handleExportCsv() {
+    if (accessToken && rbacVerified && !isPreviewMode) {
+      try {
+        await downloadAdminAuditLogs("csv", { category, search: query });
+        return;
+      } catch {
+        // fallback cleanly to filtered client export
+      }
+    }
     const header = [
       "id",
       "created_at",
@@ -186,8 +207,16 @@ export function AuditLogsView() {
               <span className="rounded-full bg-[#3B82F6]/15 px-2.5 py-0.5 font-mono-num text-[10px] font-bold uppercase text-[#3B82F6]">
                 Phase A8 · Compliance &amp; Ops
               </span>
-              <span className="rounded-full bg-[#F59E0B]/15 px-2.5 py-0.5 text-[10px] font-bold text-[var(--ti-warning)]">
-                Adapter Preview · Merges Staged Moderation Events
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  liveConnected
+                    ? "bg-[#16A34A]/15 text-[var(--ti-profit)]"
+                    : "bg-[#F59E0B]/15 text-[var(--ti-warning)]"
+                }`}
+              >
+                {liveConnected
+                  ? "Live /api/v1/admin/audit-logs"
+                  : "Adapter Preview · Offline Logs"}
               </span>
             </div>
             <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
@@ -206,7 +235,7 @@ export function AuditLogsView() {
               type="button"
               disabled={checkingOps}
               onClick={() => {
-                loadLogs();
+                void loadLogs();
                 void runDiagnostics();
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold"
