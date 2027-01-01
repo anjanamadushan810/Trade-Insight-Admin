@@ -52,14 +52,14 @@ const CONTROL_NAV: AdminNavItem[] = [
     href: "/bots",
     icon: Bot,
     iconColor: "text-[#10B981]",
-    badge: "A6",
+    badge: "LIVE",
   },
   {
     label: "Trade Surveillance",
     href: "/trades",
     icon: Activity,
     iconColor: "text-[#06B6D4]",
-    badge: "A6",
+    badge: "LIVE",
   },
 ];
 
@@ -76,14 +76,14 @@ const OPERATIONS_NAV: AdminNavItem[] = [
     href: "/copy-trading",
     icon: Copy,
     iconColor: "text-[#0EA5E9]",
-    badge: "A7",
+    badge: "LIVE",
   },
   {
     label: "Signal Studio",
     href: "/signals",
     icon: Radio,
     iconColor: "text-[#F59E0B]",
-    badge: "A7",
+    badge: "LIVE",
   },
 ];
 

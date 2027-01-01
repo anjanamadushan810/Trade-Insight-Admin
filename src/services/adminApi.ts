@@ -714,3 +714,452 @@ export async function fetchTraderDirectory(): Promise<{
     liveConnected,
   };
 }
+
+export interface FleetSessionRecord extends BotSessionDto {
+  source: "live_api" | "adapter_preview";
+}
+
+export interface SurveillanceTradeRecord extends TradeLogDto {
+  source: "live_api" | "adapter_preview";
+}
+
+const FLEET_DRAFT_KEY = "ti-admin-fleet-drafts-v1";
+
+interface FleetDraftState {
+  statusOverrides?: Record<number, string>;
+  updatedAt?: string;
+}
+
+function readFleetDraft(): FleetDraftState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(FLEET_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as FleetDraftState;
+  } catch {
+    return {};
+  }
+}
+
+export function clearAdminFleetDraft(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(FLEET_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const PREVIEW_FLEET_EXTRA: FleetSessionRecord[] = [
+  {
+    id: 502,
+    user_id: 102,
+    account_login_id: "VRTC7710293",
+    bot_slug: "matrix-grid",
+    mode: "server",
+    market: "R_100",
+    status: "paused",
+    stake: 5.0,
+    current_stake: 15.6,
+    step: 2,
+    cum_loss: 15.0,
+    take_profit: 50.0,
+    stop_loss: 80.0,
+    net_pnl: -15.0,
+    trades_count: 6,
+    wins_count: 4,
+    started_at: "2027-01-01T05:50:00Z",
+    config: { contract_type: "DIGITDIFF", strategy: "martingale", multiplier: 3.12 },
+    source: "adapter_preview",
+  },
+  {
+    id: 503,
+    user_id: 101,
+    account_login_id: "CR9021844",
+    bot_slug: "growth-engine",
+    mode: "cloud_pilot",
+    market: "JD100",
+    status: "running",
+    stake: 25.0,
+    current_stake: 25.0,
+    step: 0,
+    cum_loss: 0,
+    take_profit: 120.0,
+    stop_loss: 100.0,
+    net_pnl: 32.5,
+    trades_count: 4,
+    wins_count: 3,
+    started_at: "2027-01-01T06:22:00Z",
+    config: { contract_type: "ACCU", growth_rate: 0.03, accu_target_ticks: 8 },
+    source: "adapter_preview",
+  },
+];
+
+const PREVIEW_SURVEILLANCE_TRADES: SurveillanceTradeRecord[] = [
+  {
+    id: 9010,
+    session_id: 502,
+    user_id: 102,
+    bot_slug: "matrix-grid",
+    bot_name: "Matrix Grid",
+    account_login_id: "VRTC7710293",
+    deriv_contract_id: "2681904998",
+    market: "R_100",
+    contract_type: "DIGITDIFF",
+    barrier: "7",
+    duration: 1,
+    duration_unit: "t",
+    buy_price: 1250.0,
+    payout: 0.0,
+    profit: -1250.0,
+    status: "lost",
+    executed_at: "2027-01-01T06:42:00Z",
+    source: "adapter_preview",
+  },
+  {
+    id: 9011,
+    session_id: 503,
+    user_id: 101,
+    bot_slug: "growth-engine",
+    bot_name: "Growth Engine",
+    account_login_id: "CR9021844",
+    deriv_contract_id: "2681905120",
+    market: "JD100",
+    contract_type: "ACCU",
+    duration: 1,
+    duration_unit: "t",
+    buy_price: 25.0,
+    payout: 34.4,
+    profit: 9.4,
+    status: "won",
+    executed_at: "2027-01-01T06:44:00Z",
+    source: "adapter_preview",
+  },
+  {
+    id: 9012,
+    session_id: 502,
+    user_id: 102,
+    bot_slug: "matrix-grid",
+    bot_name: "Matrix Grid",
+    account_login_id: "VRTC7710293",
+    deriv_contract_id: "2681904880",
+    market: "R_100",
+    contract_type: "DIGITDIFF",
+    barrier: "2",
+    duration: 1,
+    duration_unit: "t",
+    buy_price: 150.0,
+    payout: 0.0,
+    profit: -150.0,
+    status: "lost",
+    executed_at: "2027-01-01T06:40:00Z",
+    source: "adapter_preview",
+  },
+];
+
+export async function fetchBotFleetBundle(): Promise<{
+  sessions: FleetSessionRecord[];
+  liveConnected: boolean;
+  hasDraft: boolean;
+}> {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore.getState();
+  const canQueryAuth = Boolean(accessToken && rbacVerified && !isPreviewMode);
+  const draft = readFleetDraft();
+  const hasDraft = Boolean(
+    draft.statusOverrides && Object.keys(draft.statusOverrides).length > 0
+  );
+
+  const sessions: FleetSessionRecord[] = [];
+  let liveConnected = false;
+
+  if (canQueryAuth) {
+    const [activeRes, histRes] = await Promise.allSettled([
+      adminFetch<BotSessionDto[]>("/api/v1/bots/active-all"),
+      adminFetch<BotSessionDto[]>("/api/v1/bots/sessions?limit=50"),
+    ]);
+
+    const seen = new Set<number>();
+    if (activeRes.status === "fulfilled") {
+      liveConnected = true;
+      for (const s of activeRes.value) {
+        seen.add(s.id);
+        sessions.push({ ...s, source: "live_api" });
+      }
+    }
+    if (histRes.status === "fulfilled") {
+      liveConnected = true;
+      for (const s of histRes.value) {
+        if (!seen.has(s.id)) {
+          seen.add(s.id);
+          sessions.push({ ...s, source: "live_api" });
+        }
+      }
+    }
+  }
+
+  for (const t of PREVIEW_TRADERS) {
+    for (const s of t.sessions) {
+      if (!sessions.some((x) => x.id === s.id)) {
+        sessions.push({ ...s, source: "adapter_preview" });
+      }
+    }
+  }
+  for (const s of PREVIEW_FLEET_EXTRA) {
+    if (!sessions.some((x) => x.id === s.id)) {
+      sessions.push(s);
+    }
+  }
+
+  return {
+    sessions: sessions.map((s) => ({
+      ...s,
+      status:
+        s.source === "adapter_preview" && draft.statusOverrides?.[s.id]
+          ? draft.statusOverrides[s.id]
+          : s.status,
+    })),
+    liveConnected,
+    hasDraft,
+  };
+}
+
+export async function controlBotSession(
+  session: FleetSessionRecord,
+  action: "pause" | "resume" | "stop"
+): Promise<{ ok: boolean; mode: "live_api" | "adapter_preview" }> {
+  if (session.source === "live_api") {
+    await adminFetch<BotSessionDto>(`/api/v1/bots/${session.id}/${action}`, {
+      method: "POST",
+    });
+    return { ok: true, mode: "live_api" };
+  }
+
+  const prev = readFleetDraft();
+  const nextStatus =
+    action === "pause" ? "paused" : action === "resume" ? "running" : "stopped_admin";
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        FLEET_DRAFT_KEY,
+        JSON.stringify({
+          statusOverrides: {
+            ...(prev.statusOverrides ?? {}),
+            [session.id]: nextStatus,
+          },
+          updatedAt: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return { ok: true, mode: "adapter_preview" };
+}
+
+export async function fetchTradeSurveillanceBundle(): Promise<{
+  trades: SurveillanceTradeRecord[];
+  liveConnected: boolean;
+}> {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore.getState();
+  const canQueryAuth = Boolean(accessToken && rbacVerified && !isPreviewMode);
+
+  const trades: SurveillanceTradeRecord[] = [];
+  let liveConnected = false;
+
+  if (canQueryAuth) {
+    try {
+      const summary = await adminFetch<TradeSummaryDto>("/api/v1/trades?limit=200");
+      liveConnected = true;
+      for (const tr of summary.trades) {
+        trades.push({ ...tr, source: "live_api" });
+      }
+    } catch {
+      // fallback to preview rows
+    }
+  }
+
+  for (const t of PREVIEW_TRADERS) {
+    for (const tr of t.trades) {
+      if (!trades.some((x) => x.id === tr.id)) {
+        trades.push({ ...tr, source: "adapter_preview" });
+      }
+    }
+  }
+  for (const tr of PREVIEW_SURVEILLANCE_TRADES) {
+    if (!trades.some((x) => x.id === tr.id)) {
+      trades.push(tr);
+    }
+  }
+
+  trades.sort(
+    (a, b) => new Date(b.executed_at).getTime() - new Date(a.executed_at).getTime()
+  );
+
+  return { trades, liveConnected };
+}
+
+export interface CopyTradingAdminBundle {
+  strategies: CopyStrategyDto[];
+  subscriptions: (CopySubscriptionDto & { source: "live_api" | "adapter_preview" })[];
+  liveStrategiesConnected: boolean;
+  liveSubsConnected: boolean;
+  hasDraft: boolean;
+}
+
+const COPY_DRAFT_KEY = "ti-admin-copy-drafts-v1";
+
+interface CopyDraftState {
+  strategies?: CopyStrategyDto[];
+  subStatusOverrides?: Record<number, string>;
+  updatedAt?: string;
+}
+
+const FALLBACK_COPY_STRATEGIES: CopyStrategyDto[] = [
+  {
+    id: 1,
+    slug: "quantum-trend-alpha",
+    name: "Quantum Trend Alpha",
+    description: "Volatility 100 (1s) directional trend follower with strict drawdown guard.",
+    risk_level: "medium",
+    win_rate: 68.4,
+    total_pnl: 1420.5,
+    drawdown: 6.8,
+    is_featured: true,
+    is_active: true,
+    sparkline: [100, 112, 109, 125, 141, 136, 152, 168, 174, 190, 205, 224],
+  },
+  {
+    id: 2,
+    slug: "digit-shield-conservative",
+    name: "Digit Shield Conservative",
+    description: "Coldest-digit Differs strategy tuned for low-variance compounding.",
+    risk_level: "low",
+    win_rate: 89.2,
+    total_pnl: 840.2,
+    drawdown: 3.4,
+    is_featured: true,
+    is_active: true,
+    sparkline: [100, 104, 108, 112, 115, 121, 125, 130, 134, 140, 144, 150],
+  },
+  {
+    id: 3,
+    slug: "volatility-scalper-pro",
+    name: "Volatility Scalper Pro",
+    description: "High-frequency multi-index scalper targeting momentum bursts.",
+    risk_level: "high",
+    win_rate: 61.5,
+    total_pnl: 2150.0,
+    drawdown: 14.2,
+    is_featured: false,
+    is_active: true,
+    sparkline: [100, 118, 97, 129, 145, 131, 168, 195, 179, 218, 241, 271],
+  },
+];
+
+export function readAdminCopyDraft(): CopyDraftState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(COPY_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as CopyDraftState;
+  } catch {
+    return {};
+  }
+}
+
+export function writeAdminCopyDraft(patch: CopyDraftState): CopyDraftState {
+  const prev = readAdminCopyDraft();
+  const next: CopyDraftState = {
+    strategies: patch.strategies ?? prev.strategies,
+    subStatusOverrides: {
+      ...(prev.subStatusOverrides ?? {}),
+      ...(patch.subStatusOverrides ?? {}),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(COPY_DRAFT_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
+
+export function clearAdminCopyDraft(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(COPY_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchCopyTradingAdminBundle(): Promise<CopyTradingAdminBundle> {
+  const { accessToken, rbacVerified, isPreviewMode } = useAdminAuthStore.getState();
+  const canQueryAuth = Boolean(accessToken && rbacVerified && !isPreviewMode);
+  const draft = readAdminCopyDraft();
+  const hasDraft = Boolean(
+    draft.strategies ||
+      (draft.subStatusOverrides && Object.keys(draft.subStatusOverrides).length > 0)
+  );
+
+  let liveStrategiesConnected = false;
+  let strategies: CopyStrategyDto[] = FALLBACK_COPY_STRATEGIES;
+
+  try {
+    const liveStrats = await adminFetch<CopyStrategyDto[]>(
+      "/api/v1/copy-trading/strategies",
+      { skipAuth: true },
+      false
+    );
+    liveStrategiesConnected = true;
+    strategies = liveStrats.map((s) => ({ ...s, is_active: s.is_active ?? true }));
+  } catch {
+    // fallback if backend offline
+  }
+
+  if (draft.strategies && draft.strategies.length > 0) {
+    strategies = draft.strategies;
+  }
+
+  let liveSubsConnected = false;
+  const subs: (CopySubscriptionDto & { source: "live_api" | "adapter_preview" })[] = [];
+
+  if (canQueryAuth) {
+    try {
+      const liveSubs = await adminFetch<CopySubscriptionDto[]>(
+        "/api/v1/copy-trading/subscriptions"
+      );
+      liveSubsConnected = true;
+      for (const s of liveSubs) {
+        subs.push({ ...s, source: "live_api" });
+      }
+    } catch {
+      // ignore if offline
+    }
+  }
+
+  for (const t of PREVIEW_TRADERS) {
+    for (const s of t.subscriptions) {
+      if (!subs.some((x) => x.id === s.id)) {
+        subs.push({ ...s, source: "adapter_preview" });
+      }
+    }
+  }
+
+  return {
+    strategies,
+    subscriptions: subs.map((s) => ({
+      ...s,
+      status:
+        draft.subStatusOverrides?.[s.id] !== undefined
+          ? draft.subStatusOverrides[s.id]
+          : s.status,
+    })),
+    liveStrategiesConnected,
+    liveSubsConnected,
+    hasDraft,
+  };
+}
