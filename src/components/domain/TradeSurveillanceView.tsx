@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
@@ -18,9 +19,16 @@ import {
 
 export function TradeSurveillanceView() {
   const [trades, setTrades] = useState<SurveillanceTradeRecord[]>([]);
+  const [serverTotals, setServerTotals] = useState<{
+    total: number;
+    totalVolume: number;
+    netPnl: number;
+    flaggedCount: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [liveConnected, setLiveConnected] = useState(false);
   const [exportNote, setExportNote] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [botFilter, setBotFilter] = useState("all");
@@ -33,6 +41,12 @@ export function TradeSurveillanceView() {
     try {
       const res = await fetchTradeSurveillanceBundle();
       setTrades(res.trades);
+      setServerTotals({
+        total: res.total,
+        totalVolume: res.totalVolume,
+        netPnl: res.netPnl,
+        flaggedCount: res.flaggedCount,
+      });
       setLiveConnected(res.liveConnected);
     } finally {
       setLoading(false);
@@ -44,8 +58,10 @@ export function TradeSurveillanceView() {
   }, [loadTrades]);
 
   const isFlagged = useCallback((tr: SurveillanceTradeRecord): string | null => {
-    if (tr.buy_price >= 1000) return "High Stake (>= $1,000)";
-    if (tr.profit <= -500) return "Large Loss";
+    if (tr.risk_alert === "LARGE_LOSS" || tr.profit <= -1000) return "Large Loss";
+    if (tr.risk_alert === "HIGH_STAKE" || tr.buy_price >= 1000 || tr.high_risk_flag) {
+      return "High Stake (>= $1,000)";
+    }
     return null;
   }, []);
 
@@ -60,25 +76,38 @@ export function TradeSurveillanceView() {
         !q ||
         (tr.deriv_contract_id ?? "").toLowerCase().includes(q) ||
         (tr.account_login_id ?? "").toLowerCase().includes(q) ||
-        (tr.bot_slug ?? "").toLowerCase().includes(q);
+        (tr.bot_slug ?? "").toLowerCase().includes(q) ||
+        (tr.user_display_name ?? "").toLowerCase().includes(q) ||
+        (tr.user_deriv_id ?? "").toLowerCase().includes(q);
       return botOk && mOk && sOk && flagOk && qOk;
     });
   }, [trades, query, botFilter, marketFilter, statusFilter, flaggedOnly, isFlagged]);
 
   const summary = useMemo(() => {
     const highStake = trades.filter((t) => t.buy_price >= 1000).length;
-    const largeLoss = trades.filter((t) => t.profit <= -500).length;
-    const netPnl = filtered.reduce((acc, t) => acc + t.profit, 0);
-    return { total: trades.length, highStake, largeLoss, netPnl };
-  }, [trades, filtered]);
+    const largeLoss = trades.filter((t) => t.profit <= -1000).length;
+    const netPnl = serverTotals ? serverTotals.netPnl : filtered.reduce((acc, t) => acc + t.profit, 0);
+    return {
+      total: serverTotals ? serverTotals.total : trades.length,
+      highStake,
+      largeLoss,
+      netPnl,
+    };
+  }, [trades, filtered, serverTotals]);
 
   async function handleBackendCsvExport() {
     setExportNote(null);
+    setExportError(null);
     try {
-      await downloadAdminTradesCsv();
-      setExportNote("Downloaded live trades CSV from GET /api/v1/admin/trades/export.");
+      await downloadAdminTradesCsv({
+        bot_slug: botFilter,
+        market: marketFilter,
+        status: statusFilter,
+        high_risk_only: flaggedOnly,
+      });
+      setExportNote("Downloaded filtered trades CSV from GET /api/v1/admin/trades/export.");
     } catch (err) {
-      setExportNote(err instanceof Error ? err.message : "Backend CSV export unavailable.");
+      setExportError(err instanceof Error ? err.message : "Backend CSV export unavailable.");
     }
   }
 
@@ -153,7 +182,7 @@ export function TradeSurveillanceView() {
                     : "bg-[#F59E0B]/15 text-[var(--ti-warning)]"
                 }`}
               >
-                {liveConnected ? "Live /api/v1/trades + Preview" : "Adapter Preview"}
+                {liveConnected ? "Live /api/v1/admin/trades" : "Adapter Preview"}
               </span>
             </div>
             <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
@@ -224,8 +253,13 @@ export function TradeSurveillanceView() {
         )}
 
         {exportNote && (
-          <div className="rounded-xl border border-[#FF5416]/35 bg-[#FF5416]/12 px-3.5 py-2 text-xs text-[#FF5416]">
+          <div className="rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/12 px-3.5 py-2 text-xs text-[var(--ti-profit)]">
             {exportNote}
+          </div>
+        )}
+        {exportError && (
+          <div className="rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            {exportError}
           </div>
         )}
       </section>
@@ -383,13 +417,14 @@ export function TradeSurveillanceView() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-xs">
+          <table className="w-full min-w-[960px] text-left text-xs">
             <thead>
               <tr
                 className="border-b text-[10.5px] font-bold uppercase tracking-wider text-[var(--ti-text-muted)]"
                 style={{ borderColor: "var(--ti-border-subtle)" }}
               >
                 <th className="py-2.5 pr-3">Contract / Time</th>
+                <th className="py-2.5 px-3">Trader</th>
                 <th className="py-2.5 px-3">Bot &amp; Account</th>
                 <th className="py-2.5 px-3">Market</th>
                 <th className="py-2.5 px-3">Contract Type</th>
@@ -402,6 +437,10 @@ export function TradeSurveillanceView() {
             <tbody className="divide-y" style={{ borderColor: "var(--ti-border-subtle)" }}>
               {filtered.map((tr) => {
                 const flag = isFlagged(tr);
+                const traderLabel =
+                  tr.user_display_name ||
+                  tr.user_deriv_id ||
+                  (tr.user_id ? `Trader #${tr.user_id}` : "—");
                 return (
                   <tr key={tr.id} className="hover:bg-[var(--ti-bg-elevated)]/60">
                     <td className="py-3 pr-3">
@@ -411,6 +450,18 @@ export function TradeSurveillanceView() {
                       <div className="text-[10.5px] text-[var(--ti-text-muted)]">
                         {new Date(tr.executed_at).toLocaleString()}
                       </div>
+                    </td>
+                    <td className="py-3 px-3">
+                      {tr.user_id ? (
+                        <Link
+                          href={`/users/${tr.user_id}`}
+                          className="font-bold text-[#FF5416] hover:underline"
+                        >
+                          {traderLabel}
+                        </Link>
+                      ) : (
+                        <span>{traderLabel}</span>
+                      )}
                     </td>
                     <td className="py-3 px-3">
                       <div className="font-bold">{tr.bot_name || tr.bot_slug || "Terminal"}</div>
@@ -465,7 +516,7 @@ export function TradeSurveillanceView() {
 
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs text-[var(--ti-text-muted)]">
+                  <td colSpan={9} className="py-8 text-center text-xs text-[var(--ti-text-muted)]">
                     No trades match active filters.
                   </td>
                 </tr>

@@ -161,10 +161,7 @@ export function CommandCenterView({
   const bootstrap = snapshot?.bootstrap ?? shellBootstrap;
 
   const activeCatalog = useMemo(() => {
-    const source =
-      bootstrap?.tools && bootstrap.tools.length > 0
-        ? bootstrap.tools
-        : FALLBACK_BOT_CATALOG;
+    const source = bootstrap !== null ? bootstrap.tools : FALLBACK_BOT_CATALOG;
     return source.filter((item) => !REMOVED_BOT_SLUGS.has(item.slug));
   }, [bootstrap]);
 
@@ -348,11 +345,17 @@ export function CommandCenterView({
             <Bot className="h-4 w-4 text-[#10B981]" />
           </div>
           <p className="mt-2 font-mono-num text-xl font-extrabold">
-            {snapshot?.authenticatedTelemetry ? snapshot.activeBots.length : "--"}
+            {snapshot?.authenticatedTelemetry
+              ? snapshot.overview
+                ? snapshot.overview.running_sessions + snapshot.overview.paused_sessions
+                : snapshot.activeBots.length
+              : "--"}
           </p>
           <p className="mt-1 text-[11px] text-[var(--ti-text-secondary)]">
             {snapshot?.authenticatedTelemetry
-              ? `Recent logs: ${snapshot.recentSessions.length}`
+              ? snapshot.overview
+                ? `${snapshot.overview.running_sessions} running · ${snapshot.overview.paused_sessions} paused`
+                : `Recent logs: ${snapshot.recentSessions.length}`
               : "Requires Admin JWT"}
           </p>
         </div>

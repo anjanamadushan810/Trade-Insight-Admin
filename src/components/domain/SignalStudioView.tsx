@@ -32,17 +32,20 @@ export function SignalStudioView() {
   const [loading, setLoading] = useState(true);
   const [broadcasting, setBroadcasting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorNote, setErrorNote] = useState<string | null>(null);
 
   const [wsState, setWsState] = useState<WsConnectionState>("disconnected");
   const [consoleEvents, setConsoleEvents] = useState<AdminConsoleEvent[]>([]);
 
   const loadSignals = useCallback(async () => {
     setLoading(true);
+    setErrorNote(null);
     try {
       const rows = await fetchLiveSignals(market, windowSize);
       setSignals(rows);
-    } catch {
+    } catch (err) {
       setSignals([]);
+      setErrorNote(err instanceof Error ? err.message : "Failed to load signals from TickHub.");
     } finally {
       setLoading(false);
     }
@@ -68,18 +71,19 @@ export function SignalStudioView() {
 
   async function handleBroadcast() {
     setFeedback(null);
+    setErrorNote(null);
     if (!rbacVerified || isPreviewMode) {
-      setFeedback("Broadcasting requires a live RBAC Admin JWT (not Preview mode).");
+      setErrorNote("Broadcasting requires a live RBAC Admin JWT (not Preview mode).");
       return;
     }
     setBroadcasting(true);
     try {
-      const res = await broadcastLiveSignals(minConfidence);
+      const res = await broadcastLiveSignals(minConfidence, market, windowSize);
       setFeedback(
-        `Broadcasted ${res.broadcasted} live signal(s) >= ${minConfidence}% to /ws/console.`
+        `Broadcasted ${res.broadcasted} live signal(s) >= ${minConfidence}% to ${res.recipients ?? 0} connected console(s).`
       );
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Broadcast failed.");
+      setErrorNote(err instanceof Error ? err.message : "Broadcast failed.");
     } finally {
       setBroadcasting(false);
     }
@@ -221,6 +225,11 @@ export function SignalStudioView() {
           <div className="flex items-center gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/12 px-3.5 py-2 text-xs text-[var(--ti-profit)]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{feedback}</span>
+          </div>
+        )}
+        {errorNote && (
+          <div className="rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            {errorNote}
           </div>
         )}
       </section>

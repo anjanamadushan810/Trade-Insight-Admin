@@ -52,9 +52,15 @@ export function TraderInspectorView() {
   const [tab, setTab] = useState<InspectorTab>("sessions");
   const [modal, setModal] = useState<ModerationModalState>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
   const [sandboxEdits, setSandboxEdits] = useState<Record<string, string>>({});
 
   const loadTrader = useCallback(async () => {
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      setEntry(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const matched = await fetchTraderInspector360(targetId);
@@ -120,6 +126,8 @@ export function TraderInspectorView() {
 
   async function handleConfirmModal(reason: string) {
     if (!modal || !entry) return;
+    setFeedback(null);
+    setErrorFeedback(null);
 
     if (isLiveAdmin) {
       try {
@@ -139,7 +147,7 @@ export function TraderInspectorView() {
         await loadTrader();
         return;
       } catch (err) {
-        setFeedback(err instanceof Error ? err.message : "Moderation update failed.");
+        setErrorFeedback(err instanceof Error ? err.message : "Moderation update failed.");
         setModal(null);
         return;
       }
@@ -194,9 +202,11 @@ export function TraderInspectorView() {
 
   async function handleSaveSandboxBalance(loginId: string) {
     if (!entry) return;
+    setFeedback(null);
+    setErrorFeedback(null);
     const raw = Number(sandboxEdits[loginId]);
     if (!Number.isFinite(raw) || raw < 0 || raw > 100000) {
-      setFeedback("Demo sandbox balance must be between $0 and $100,000.");
+      setErrorFeedback("Demo sandbox balance must be between $0 and $100,000.");
       return;
     }
     const rounded = Math.round(raw * 100) / 100;
@@ -211,7 +221,7 @@ export function TraderInspectorView() {
         await loadTrader();
         return;
       } catch (err) {
-        setFeedback(err instanceof Error ? err.message : "Failed to update sandbox balance.");
+        setErrorFeedback(err instanceof Error ? err.message : "Failed to update sandbox balance.");
         return;
       }
     }
@@ -369,6 +379,12 @@ export function TraderInspectorView() {
           <div className="flex items-center gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/12 px-3.5 py-2 text-xs text-[var(--ti-profit)]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{feedback}</span>
+          </div>
+        )}
+        {errorFeedback && (
+          <div className="flex items-center gap-2 rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{errorFeedback}</span>
           </div>
         )}
       </section>

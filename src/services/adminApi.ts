@@ -1,4 +1,4 @@
-import { API_BASE_URL, adminFetch } from "@/services/adminClient";
+import { adminFetch, adminFetchBlob } from "@/services/adminClient";
 import { fetchBackendHealth, fetchPublicBootstrap } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type {
@@ -85,10 +85,18 @@ export async function fetchLiveSignals(
 }
 
 export async function broadcastLiveSignals(
-  minConfidence = 80
-): Promise<{ broadcasted: number }> {
-  return adminFetch<{ broadcasted: number }>(
-    `/api/v1/signals/broadcast?min_confidence=${encodeURIComponent(String(minConfidence))}`,
+  minConfidence = 80,
+  market?: string,
+  windowSize = 100
+): Promise<{ broadcasted: number; recipients?: number }> {
+  const qs = new URLSearchParams();
+  qs.set("min_confidence", String(minConfidence));
+  qs.set("window", String(windowSize));
+  if (market && market !== "ALL") {
+    qs.set("market", market);
+  }
+  return adminFetch<{ broadcasted: number; recipients?: number }>(
+    `/api/v1/admin/signals/broadcast?${qs.toString()}`,
     { method: "POST" }
   );
 }
@@ -210,28 +218,34 @@ export async function fetchCommandCenterSnapshot(
   };
 }
 
-export async function downloadAdminTradesCsv(): Promise<void> {
-  const { accessToken, isPreviewMode } = useAdminAuthStore.getState();
-  if (!accessToken || isPreviewMode) {
+export async function downloadAdminTradesCsv(filters?: {
+  bot_slug?: string;
+  market?: string;
+  status?: string;
+  high_risk_only?: boolean;
+}): Promise<void> {
+  if (!canQueryLiveAdmin()) {
     throw new Error("Live RBAC Admin token required to export trade CSV from backend.");
   }
 
-    const res = await fetch(`${API_BASE_URL}/api/v1/admin/trades/export`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if(!res.ok) {
-      throw new Error(`Export failed (${res.status})`);
-}
+  const qs = new URLSearchParams();
+  if (filters?.bot_slug && filters.bot_slug !== "all") qs.set("bot_slug", filters.bot_slug);
+  if (filters?.market && filters.market !== "all") qs.set("market", filters.market);
+  if (filters?.status && filters.status !== "all") qs.set("status", filters.status);
+  if (filters?.high_risk_only) qs.set("high_risk_only", "true");
 
-const blob = await res.blob();
-const url = URL.createObjectURL(blob);
-const a = document.createElement("a");
-a.href = url;
-a.download = `trade-insight-admin-trades-${new Date().toISOString().slice(0, 10)}.csv`;
-document.body.appendChild(a);
-a.click();
-a.remove();
-URL.revokeObjectURL(url);
+  const queryStr = qs.toString();
+  const blob = await adminFetchBlob(
+    `/api/v1/admin/trades/export${queryStr ? `?${queryStr}` : ""}`
+  );
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `trade-insight-admin-trades-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export interface PlatformGuardrailsDto {
@@ -297,7 +311,8 @@ export async function fetchPlatformConfigBundle(): Promise<PlatformConfigBundle>
       appsRes.status === "fulfilled",
     liveAdminConnected:
       liveAdmin &&
-      (adminAppsRes.status === "fulfilled" || adminAnnsRes.status === "fulfilled"),
+      adminAppsRes.status === "fulfilled" &&
+      adminAnnsRes.status === "fulfilled",
   };
 }
 
@@ -357,7 +372,7 @@ export async function updateAdminAnnouncement(
 }
 
 export async function deleteAdminAnnouncement(id: number): Promise<void> {
-  await adminFetch<{ status: string; id: number }>(`/api/v1/admin/announcements/${id}`, {
+  await adminFetch<Record<string, unknown>>(`/api/v1/admin/announcements/${id}`, {
     method: "DELETE",
   });
 }
@@ -398,6 +413,13 @@ export async function updateAdminDerivApp(
       method: "PUT",
       body: JSON.stringify(payload),
     }
+  );
+}
+
+export async function deleteAdminDerivApp(appKey: string): Promise<void> {
+  await adminFetch<Record<string, unknown>>(
+    `/api/v1/admin/deriv-apps/${encodeURIComponent(appKey)}`,
+    { method: "DELETE" }
   );
 }
 
@@ -934,8 +956,16 @@ function mapAdminSummaryToDirectoryEntry(u: AdminUserSummaryDto): TraderDirector
   };
 }
 
-export async function fetchTraderDirectory(): Promise<{
+export async function fetchTraderDirectory(params?: {
+  search?: string;
+  role?: "all" | "user" | "admin";
+  isActive?: "all" | "active" | "suspended";
+  accountType?: "all" | "real" | "demo";
+  limit?: number;
+  offset?: number;
+}): Promise<{
   traders: TraderDirectoryEntry[];
+  total: number;
   hasDraft: boolean;
   liveConnected: boolean;
 }> {
@@ -947,9 +977,22 @@ export async function fetchTraderDirectory(): Promise<{
 
   if (canQueryAuth) {
     try {
-      const page = await adminFetch<AdminUsersListDto>("/api/v1/admin/users?limit=200");
+      const qs = new URLSearchParams();
+      qs.set("limit", String(params?.limit ?? 100));
+      if (params?.offset) qs.set("offset", String(params.offset));
+      if (params?.search?.trim()) qs.set("search", params.search.trim());
+      if (params?.role && params.role !== "all") qs.set("role", params.role);
+      if (params?.isActive === "active") qs.set("is_active", "true");
+      if (params?.isActive === "suspended") qs.set("is_active", "false");
+      if (params?.accountType && params.accountType !== "all") {
+        qs.set("account_type", params.accountType);
+      }
+      const page = await adminFetch<AdminUsersListDto>(
+        `/api/v1/admin/users?${qs.toString()}`
+      );
       return {
         traders: page.items.map(mapAdminSummaryToDirectoryEntry),
+        total: page.total,
         hasDraft: false,
         liveConnected: true,
       };
@@ -963,6 +1006,7 @@ export async function fetchTraderDirectory(): Promise<{
       );
       return {
         traders: list,
+        total: list.length,
         hasDraft,
         liveConnected: false,
       };
@@ -1285,6 +1329,10 @@ export async function fetchTraderInspector360(
 
         export async function fetchTradeSurveillanceBundle(): Promise<{
           trades: SurveillanceTradeRecord[];
+          total: number;
+          totalVolume: number;
+          netPnl: number;
+          flaggedCount: number;
           liveConnected: boolean;
         }> {
             if (canQueryLiveAdmin()) {
@@ -1292,6 +1340,10 @@ export async function fetchTraderInspector360(
                 const page = await adminFetch<AdminTradesListDto>("/api/v1/admin/trades?limit=250");
                 return {
                   trades: page.items.map((tr) => ({ ...tr, source: "live_api" })),
+                  total: page.total,
+                  totalVolume: page.total_volume,
+                  netPnl: page.net_pnl,
+                  flaggedCount: page.flagged_count,
                   liveConnected: true,
                 };
               } catch {
@@ -1317,7 +1369,14 @@ export async function fetchTraderInspector360(
               (a, b) => new Date(b.executed_at).getTime() - new Date(a.executed_at).getTime()
             );
 
-            return { trades, liveConnected: false };
+            return {
+              trades,
+              total: trades.length,
+              totalVolume: trades.reduce((acc, t) => acc + t.buy_price, 0),
+              netPnl: trades.reduce((acc, t) => acc + t.profit, 0),
+              flaggedCount: trades.filter((t) => t.buy_price >= 1000 || t.profit <= -1000).length,
+              liveConnected: false,
+            };
           }
 
           export interface CopyTradingAdminBundle {
@@ -1665,8 +1724,7 @@ export async function fetchTraderInspector360(
             format: "csv" | "json",
             params?: { category?: string; search?: string }
           ): Promise<void> {
-            const { accessToken, isPreviewMode } = useAdminAuthStore.getState();
-            if (!accessToken || isPreviewMode) {
+            if (!canQueryLiveAdmin()) {
               throw new Error("Live RBAC Admin token required to export compliance audit logs.");
             }
 
@@ -1687,14 +1745,7 @@ export async function fetchTraderInspector360(
               qs.set("search", params.search.trim());
             }
 
-            const res = await fetch(`${API_BASE_URL}/api/v1/admin/audit-logs/export?${qs.toString()}`, {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            });
-            if (!res.ok) {
-              throw new Error(`Audit export failed (${res.status})`);
-            }
-
-            const blob = await res.blob();
+            const blob = await adminFetchBlob(`/api/v1/admin/audit-logs/export?${qs.toString()}`);
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;

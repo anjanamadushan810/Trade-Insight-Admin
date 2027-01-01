@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   Bot,
@@ -40,17 +41,18 @@ export function BotFleetView() {
 
   const [busyId, setBusyId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorFeedback, setErrorFeedback] = useState<string | null>(null);
   const [killSwitchOpen, setKillSwitchOpen] = useState(false);
 
-  const loadFleet = useCallback(async () => {
-    setLoading(true);
+  const loadFleet = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetchBotFleetBundle();
       setSessions(res.sessions);
       setLiveConnected(res.liveConnected);
       setHasDraft(res.hasDraft);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -61,7 +63,7 @@ export function BotFleetView() {
   useEffect(() => {
     if (!autoPoll) return;
     const timer = setInterval(() => {
-      void loadFleet();
+      void loadFleet(true);
     }, 5000);
     return () => clearInterval(timer);
   }, [autoPoll, loadFleet]);
@@ -80,13 +82,17 @@ export function BotFleetView() {
         !q ||
         String(s.id).includes(q) ||
         s.account_login_id.toLowerCase().includes(q) ||
-        s.bot_slug.toLowerCase().includes(q);
+        s.bot_slug.toLowerCase().includes(q) ||
+        (s.user_display_name ?? "").toLowerCase().includes(q) ||
+        (s.user_deriv_id ?? "").toLowerCase().includes(q) ||
+        String(s.user_id ?? "").includes(q);
       return botOk && stOk && mOk && qOk;
     });
   }, [sessions, query, botFilter, statusFilter, marketFilter]);
 
   const stats = useMemo(() => {
-    const running = sessions.filter((s) => s.status === "running").length;
+    const activeStatuses = new Set(["running", "analyzing", "open_trade"]);
+    const running = sessions.filter((s) => activeStatuses.has(s.status)).length;
     const paused = sessions.filter((s) => s.status === "paused").length;
     const netPnl = sessions.reduce((acc, s) => acc + s.net_pnl, 0);
     return { total: sessions.length, running, paused, netPnl };
@@ -98,6 +104,7 @@ export function BotFleetView() {
   ) {
     setBusyId(sess.id);
     setFeedback(null);
+    setErrorFeedback(null);
     try {
       const res = await controlBotSession(sess, action);
       setFeedback(
@@ -107,7 +114,7 @@ export function BotFleetView() {
       );
       await loadFleet();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Action failed.");
+      setErrorFeedback(err instanceof Error ? err.message : "Action failed.");
     } finally {
       setBusyId(null);
     }
@@ -118,6 +125,7 @@ export function BotFleetView() {
     const isLiveAdmin = Boolean(accessToken && rbacVerified && !isPreviewMode);
     setKillSwitchOpen(false);
     setFeedback(null);
+    setErrorFeedback(null);
 
     if (isLiveAdmin) {
       try {
@@ -128,13 +136,17 @@ export function BotFleetView() {
         await loadFleet();
         return;
       } catch (err) {
-        setFeedback(err instanceof Error ? err.message : "Kill-switch failed.");
+        setErrorFeedback(err instanceof Error ? err.message : "Kill-switch failed.");
         return;
       }
     }
 
     const activeOnes = sessions.filter(
-      (s) => s.status === "running" || s.status === "paused"
+      (s) =>
+        s.status === "running" ||
+        s.status === "analyzing" ||
+        s.status === "open_trade" ||
+        s.status === "paused"
     );
     for (const s of activeOnes) {
       try {
@@ -173,7 +185,7 @@ export function BotFleetView() {
                     : "bg-[#F59E0B]/15 text-[var(--ti-warning)]"
                 }`}
               >
-                {liveConnected ? "Live /bots/active-all + Preview" : "Adapter Preview"}
+                {liveConnected ? "Live /admin/bots/sessions" : "Adapter Preview"}
               </span>
             </div>
             <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
@@ -248,8 +260,13 @@ export function BotFleetView() {
         </div>
 
         {feedback && (
-          <div className="rounded-xl border border-[#FF5416]/35 bg-[#FF5416]/12 px-3.5 py-2 text-xs text-[#FF5416]">
+          <div className="rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/12 px-3.5 py-2 text-xs text-[var(--ti-profit)]">
             {feedback}
+          </div>
+        )}
+        {errorFeedback && (
+          <div className="rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            {errorFeedback}
           </div>
         )}
       </section>
@@ -399,6 +416,8 @@ export function BotFleetView() {
             >
               <option value="all">All Statuses</option>
               <option value="running">Running</option>
+              <option value="analyzing">Analyzing</option>
+              <option value="open_trade">Open Trade</option>
               <option value="paused">Paused</option>
               <option value="stopped">Stopped</option>
             </select>
@@ -406,13 +425,14 @@ export function BotFleetView() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-xs">
+          <table className="w-full min-w-[960px] text-left text-xs">
             <thead>
               <tr
                 className="border-b text-[10.5px] font-bold uppercase tracking-wider text-[var(--ti-text-muted)]"
                 style={{ borderColor: "var(--ti-border-subtle)" }}
               >
                 <th className="py-2.5 pr-3">Session / Bot</th>
+                <th className="py-2.5 px-3">Trader</th>
                 <th className="py-2.5 px-3">Account</th>
                 <th className="py-2.5 px-3">Market</th>
                 <th className="py-2.5 px-3">Stake &rarr; Current</th>
@@ -425,9 +445,16 @@ export function BotFleetView() {
             </thead>
             <tbody className="divide-y" style={{ borderColor: "var(--ti-border-subtle)" }}>
               {filtered.map((s) => {
-                const isRunning = s.status === "running";
+                const isRunning =
+                  s.status === "running" ||
+                  s.status === "analyzing" ||
+                  s.status === "open_trade";
                 const isPaused = s.status === "paused";
                 const isExpanded = expandedId === s.id;
+                const traderLabel =
+                  s.user_display_name ||
+                  s.user_deriv_id ||
+                  (s.user_id ? `Trader #${s.user_id}` : "—");
                 return (
                   <Fragment key={s.id}>
                     <tr className="hover:bg-[var(--ti-bg-elevated)]/60">
@@ -443,13 +470,26 @@ export function BotFleetView() {
                             <ChevronRight className="h-3.5 w-3.5" />
                           )}
                           <span>
-                            #{s.id} &bull; {s.bot_slug}
+                            #{s.id} &bull; {s.bot_name || s.bot_slug}
                           </span>
                         </button>
                         <div className="pl-5 text-[10px] text-[var(--ti-text-muted)]">
                           {s.mode} &bull;{" "}
                           {s.source === "live_api" ? "Live API" : "Adapter Preview"}
                         </div>
+                      </td>
+
+                      <td className="py-3 px-3">
+                        {s.user_id ? (
+                          <Link
+                            href={`/users/${s.user_id}`}
+                            className="font-bold text-[#FF5416] hover:underline"
+                          >
+                            {traderLabel}
+                          </Link>
+                        ) : (
+                          <span>{traderLabel}</span>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 font-mono-num">{s.account_login_id}</td>

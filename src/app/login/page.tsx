@@ -24,8 +24,8 @@ import {
   DEV_SAMPLE_ADMIN_PASSWORD,
   fetchBackendHealth,
   isLocalPreviewAllowed,
+  loginOfflinePreview,
   loginWithCredentials,
-  loginWithDevSampleCredentials,
   verifyAdminAccessToken,
 } from "@/services/adminAuth";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
@@ -85,13 +85,10 @@ export default function AdminLoginPage() {
   function handleOfflinePreview() {
     setError(null);
     try {
-      loginWithDevSampleCredentials(
-        email.trim() || DEV_SAMPLE_ADMIN_EMAIL,
-        password || DEV_SAMPLE_ADMIN_PASSWORD
-      );
+      loginOfflinePreview();
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid dev preview credentials.");
+      setError(err instanceof Error ? err.message : "Offline preview unavailable.");
     }
   }
 

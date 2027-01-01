@@ -50,6 +50,7 @@ export function AuditLogsView() {
 
   const [logs, setLogs] = useState<AuditLogDto[]>([]);
   const [liveConnected, setLiveConnected] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [category, setCategory] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [selectedLog, setSelectedLog] = useState<AuditLogDto | null>(null);
@@ -101,11 +102,18 @@ export function AuditLogsView() {
   }, [category, query]);
 
   useEffect(() => {
-    void loadLogs();
+    const timer = setTimeout(() => {
+      void loadLogs();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [loadLogs]);
+
+  useEffect(() => {
     void runDiagnostics();
-  }, [loadLogs, runDiagnostics]);
+  }, [runDiagnostics]);
 
   const filtered = useMemo(() => {
+    if (liveConnected) return logs;
     const q = query.trim().toLowerCase();
     return logs.filter((log) => {
       const catOk = matchesCategory(log, category);
@@ -115,18 +123,21 @@ export function AuditLogsView() {
         log.resource_type.toLowerCase().includes(q) ||
         (log.resource_id ?? "").toLowerCase().includes(q) ||
         (log.account_login_id ?? "").toLowerCase().includes(q) ||
-        (log.ip_address ?? "").toLowerCase().includes(q);
+        (log.ip_address ?? "").toLowerCase().includes(q) ||
+        (log.detail_json ?? "").toLowerCase().includes(q);
       return catOk && qOk;
     });
-  }, [logs, category, query]);
+  }, [logs, liveConnected, category, query]);
 
   async function handleExportJson() {
+    setExportError(null);
     if (accessToken && rbacVerified && !isPreviewMode) {
       try {
         await downloadAdminAuditLogs("json", { category, search: query });
         return;
-      } catch {
-        // fallback cleanly to filtered client export
+      } catch (err) {
+        setExportError(err instanceof Error ? err.message : "JSON export failed.");
+        return;
       }
     }
     const blob = new Blob([JSON.stringify(filtered, null, 2)], {
@@ -143,12 +154,14 @@ export function AuditLogsView() {
   }
 
   async function handleExportCsv() {
+    setExportError(null);
     if (accessToken && rbacVerified && !isPreviewMode) {
       try {
         await downloadAdminAuditLogs("csv", { category, search: query });
         return;
-      } catch {
-        // fallback cleanly to filtered client export
+      } catch (err) {
+        setExportError(err instanceof Error ? err.message : "CSV export failed.");
+        return;
       }
     }
     const header = [
@@ -263,7 +276,7 @@ export function AuditLogsView() {
 
             <button
               type="button"
-              onClick={handleExportJson}
+              onClick={() => void handleExportJson()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF5416] to-[#E11D48] px-3.5 py-2 text-xs font-extrabold text-white"
             >
               <Download className="h-3.5 w-3.5" />
@@ -271,6 +284,11 @@ export function AuditLogsView() {
             </button>
           </div>
         </div>
+        {exportError && (
+          <div className="rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            {exportError}
+          </div>
+        )}
       </section>
 
       {/* Dual-Port Security & CORS Diagnostics */}

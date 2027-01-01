@@ -17,14 +17,55 @@ export class AdminApiError extends Error {
   }
 }
 
-let refreshPromise: Promise<string | null> | null = null;
+export function extractFastApiErrorDetail(rawBody: unknown, status: number): string {
+  if (rawBody && typeof rawBody === "object" && "detail" in rawBody) {
+    const detail = (rawBody as { detail: unknown }).detail;
+    if (typeof detail === "string" && detail.trim()) {
+      return detail;
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const parts = detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object") {
+            const loc = Array.isArray((item as { loc?: unknown }).loc)
+              ? ((item as { loc: unknown[] }).loc)
+                  .filter((x) => x !== "body")
+                  .join(".")
+              : "";
+            const msg = String((item as { msg?: unknown }).msg ?? "Invalid value");
+            return loc ? `${loc}: ${msg}` : msg;
+          }
+          return String(item);
+        })
+        .filter(Boolean);
+      if (parts.length > 0) return parts.join(" | ");
+    }
+    if (detail && typeof detail === "object") {
+      return JSON.stringify(detail);
+    }
+  }
+  return `Request failed (${status})`;
+}
+
+let refreshPromise: Promise<{ token: string | null; authRejected: boolean }> | null = null;
 
 export async function refreshAdminToken(): Promise<string | null> {
+  const res = await refreshAdminTokenDetailed();
+  return res.token;
+}
+
+async function refreshAdminTokenDetailed(): Promise<{
+  token: string | null;
+  authRejected: boolean;
+}> {
   if (refreshPromise) return refreshPromise;
 
   const { refreshToken, adminSub, setAdminSession, clearSession } =
     useAdminAuthStore.getState();
-  if (!refreshToken) return null;
+  if (!refreshToken) {
+    return { token: null, authRejected: true };
+  }
 
   refreshPromise = (async () => {
     try {
@@ -34,13 +75,16 @@ export async function refreshAdminToken(): Promise<string | null> {
         body: JSON.stringify({ refresh_token: refreshToken }),
       });
       if (!res.ok) {
-        clearSession();
-        return null;
+        const rejected = res.status === 401 || res.status === 403;
+        if (rejected) {
+          clearSession();
+        }
+        return { token: null, authRejected: rejected };
       }
       const data = (await res.json()) as AuthSessionDto;
       if (data.user.role !== "admin") {
         clearSession();
-        return null;
+        return { token: null, authRejected: true };
       }
       setAdminSession({
         accessToken: data.access_token,
@@ -48,9 +92,9 @@ export async function refreshAdminToken(): Promise<string | null> {
         user: data.user,
         adminSub,
       });
-      return data.access_token;
+      return { token: data.access_token, authRejected: false };
     } catch {
-      return null;
+      return { token: null, authRejected: false };
     } finally {
       refreshPromise = null;
     }
@@ -59,11 +103,11 @@ export async function refreshAdminToken(): Promise<string | null> {
   return refreshPromise;
 }
 
-export async function adminFetch<T>(
+async function executeAuthorizedFetch(
   path: string,
   options: RequestInit & { tokenOverride?: string | null; skipAuth?: boolean } = {},
   retryOn401 = true
-): Promise<T> {
+): Promise<Response> {
   const { tokenOverride, skipAuth, ...fetchOpts } = options;
   const storeToken = useAdminAuthStore.getState().accessToken;
   const token = tokenOverride !== undefined ? tokenOverride : storeToken;
@@ -82,23 +126,49 @@ export async function adminFetch<T>(
   });
 
   if (res.status === 401 && retryOn401 && !skipAuth && tokenOverride === undefined) {
-    const rotated = await refreshAdminToken();
-    if (rotated) {
-      return adminFetch<T>(path, options, false);
+    const refreshed = await refreshAdminTokenDetailed();
+    if (refreshed.token) {
+      return executeAuthorizedFetch(path, options, false);
     }
-    useAdminAuthStore.getState().clearSession();
+    if (refreshed.authRejected) {
+      useAdminAuthStore.getState().clearSession();
+    }
   }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
-      const errBody = (await res.json()) as { detail?: string };
-      if (errBody.detail) detail = errBody.detail;
+      const errBody = (await res.json()) as unknown;
+      detail = extractFastApiErrorDetail(errBody, res.status);
     } catch {
-      // ignore non-json responses
+      // ignore non-json error responses
     }
     throw new AdminApiError(detail, res.status);
   }
 
-  return (await res.json()) as T;
+  return res;
+}
+
+export async function adminFetch<T>(
+  path: string,
+  options: RequestInit & { tokenOverride?: string | null; skipAuth?: boolean } = {},
+  retryOn401 = true
+): Promise<T> {
+  const res = await executeAuthorizedFetch(path, options, retryOn401);
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  const text = await res.text();
+  if (!text.trim()) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
+}
+
+export async function adminFetchBlob(
+  path: string,
+  options: RequestInit & { tokenOverride?: string | null; skipAuth?: boolean } = {}
+): Promise<Blob> {
+  const res = await executeAuthorizedFetch(path, options, true);
+  return res.blob();
 }

@@ -1,4 +1,4 @@
-import { adminFetch } from "@/services/adminClient";
+import { AdminApiError, adminFetch } from "@/services/adminClient";
 import { useAdminAuthStore } from "@/stores/adminAuthStore";
 import type {
   AdminStatusResponse,
@@ -69,9 +69,12 @@ export async function revalidateCurrentAdminSession(): Promise<boolean> {
       adminSub: status.admin_sub,
     });
     return true;
-  } catch {
-    clearSession();
-    return false;
+  } catch (err) {
+    if (err instanceof AdminApiError && (err.status === 401 || err.status === 403)) {
+      clearSession();
+      return false;
+    }
+    return true;
   }
 }
 
@@ -79,9 +82,24 @@ export async function logoutAdminSession(): Promise<void> {
   const { accessToken, isPreviewMode, clearSession } = useAdminAuthStore.getState();
   if (!isPreviewMode && accessToken) {
     try {
-      await adminFetch<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
+      await adminFetch<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, false);
     } catch {
       // clear local session regardless
+    }
+  }
+  if (typeof window !== "undefined") {
+    try {
+      for (const key of [
+        "ti-admin-config-drafts-v1",
+        "ti-admin-catalog-drafts-v1",
+        "ti-admin-users-drafts-v1",
+        "ti-admin-fleet-drafts-v1",
+        "ti-admin-copy-drafts-v1",
+      ]) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore storage cleanup errors
     }
   }
   clearSession();
@@ -161,6 +179,13 @@ export function loginWithDevSampleCredentials(email: string, password: string): 
     password !== DEV_SAMPLE_ADMIN_PASSWORD
   ) {
     throw new Error("Invalid sample admin email or password.");
+  }
+  useAdminAuthStore.getState().setPreviewSession();
+}
+
+export function loginOfflinePreview(): void {
+  if (!isLocalPreviewAllowed()) {
+    throw new Error("Offline preview is disabled outside local development.");
   }
   useAdminAuthStore.getState().setPreviewSession();
 }

@@ -23,6 +23,7 @@ import {
   createAdminAnnouncement,
   createAdminDerivApp,
   deleteAdminAnnouncement,
+  deleteAdminDerivApp,
   fetchPlatformConfigBundle,
   readAdminConfigDraft,
   saveAdminGuardrails,
@@ -227,6 +228,8 @@ export function PlatformConfigView() {
   }
 
   function openNewAnnouncement() {
+    setValidationError(null);
+    setStatusNote(null);
     setEditingAnnId(null);
     setAnnTitle("");
     setAnnSummary("");
@@ -237,6 +240,8 @@ export function PlatformConfigView() {
   }
 
   function openEditAnnouncement(item: PlatformAnnouncementDto) {
+    setValidationError(null);
+    setStatusNote(null);
     setEditingAnnId(item.id);
     setAnnTitle(item.title);
     setAnnSummary(item.summary);
@@ -354,7 +359,47 @@ export function PlatformConfigView() {
     setHasDraft(true);
   }
 
+  async function handleToggleDerivAppActive(app: DerivAppDto) {
+    setValidationError(null);
+    if (!isLiveAdmin) {
+      const nextApps = derivApps.map((d) =>
+        d.app_key === app.app_key ? { ...d, is_active: d.is_active === false } : d
+      );
+      setDerivApps(nextApps);
+      writeAdminConfigDraft({ derivApps: nextApps });
+      setHasDraft(true);
+      return;
+    }
+    try {
+      await updateAdminDerivApp(app.app_key, { is_active: app.is_active === false });
+      await syncFromBackend();
+      setStatusNote(`Updated active status for Deriv App '${app.app_key}'.`);
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : "Failed to update Deriv App.");
+    }
+  }
+
+  async function handleDeleteDerivApp(appKeyToDelete: string) {
+    setValidationError(null);
+    if (!isLiveAdmin) {
+      const nextApps = derivApps.filter((d) => d.app_key !== appKeyToDelete);
+      setDerivApps(nextApps);
+      writeAdminConfigDraft({ derivApps: nextApps });
+      setHasDraft(true);
+      return;
+    }
+    try {
+      await deleteAdminDerivApp(appKeyToDelete);
+      await syncFromBackend();
+      setStatusNote(`Deleted Deriv App '${appKeyToDelete}'.`);
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : "Failed to delete Deriv App.");
+    }
+  }
+
   function openNewDerivApp() {
+    setValidationError(null);
+    setStatusNote(null);
     setEditingAppKey(null);
     setAppKey("");
     setAppName("");
@@ -882,11 +927,16 @@ export function PlatformConfigView() {
                 <tr key={app.app_key}>
                   <td className="py-2.5 pr-3 font-mono-num font-bold">{app.app_key}</td>
                   <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold">{app.name}</span>
                       {app.is_default && (
                         <span className="rounded-full bg-[#16A34A]/15 px-2 py-0.5 text-[9.5px] font-bold text-[var(--ti-profit)]">
                           Default
+                        </span>
+                      )}
+                      {app.is_active === false && (
+                        <span className="rounded-full bg-[#DC2626]/15 px-2 py-0.5 text-[9.5px] font-bold text-[var(--ti-danger)]">
+                          Disabled
                         </span>
                       )}
                     </div>
@@ -901,22 +951,46 @@ export function PlatformConfigView() {
                   <td className="py-2.5 px-3">
                     <span className="inline-flex items-center gap-1 font-mono-num text-[10.5px] text-[var(--ti-text-muted)]">
                       <Lock className="h-3 w-3" />
-                      ••••••••
+                      {app.has_client_secret === false ? "Not Set" : "••••••••"}
                     </span>
                   </td>
                   <td className="py-2.5 pl-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditDerivApp(app)}
-                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold hover:border-[#FF5416]"
-                      style={{
-                        borderColor: "var(--ti-border-subtle)",
-                        backgroundColor: "var(--ti-bg-elevated)",
-                      }}
-                    >
-                      <Edit3 className="h-3 w-3" />
-                      <span>Edit</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleDerivAppActive(app)}
+                        disabled={app.is_default && app.is_active !== false}
+                        className="rounded-lg border px-2 py-1 text-[10.5px] font-bold disabled:opacity-40"
+                        style={{
+                          borderColor: "var(--ti-border-subtle)",
+                          backgroundColor: "var(--ti-bg-elevated)",
+                        }}
+                      >
+                        {app.is_active === false ? "Enable" : "Disable"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditDerivApp(app)}
+                        className="rounded-lg border px-2 py-1 text-[10.5px] font-bold hover:border-[#FF5416]"
+                        style={{
+                          borderColor: "var(--ti-border-subtle)",
+                          backgroundColor: "var(--ti-bg-elevated)",
+                        }}
+                      >
+                        Edit
+                      </button>
+                      {!app.is_default && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteDerivApp(app.app_key)}
+                          aria-label={`Delete Deriv app ${app.app_key}`}
+                          className="rounded-lg border p-1 text-[var(--ti-danger)] hover:bg-[#DC2626]/15"
+                          style={{ borderColor: "rgba(220,38,38,0.25)" }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1053,7 +1127,7 @@ export function PlatformConfigView() {
                   type="submit"
                   className="rounded-xl bg-[#8B5CF6] px-4 py-1.5 text-xs font-extrabold text-white"
                 >
-                  Stage App
+                  {isLiveAdmin ? "Save App" : "Stage App"}
                 </button>
               </div>
             </div>

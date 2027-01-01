@@ -97,7 +97,12 @@ export class AdminConsoleChannel {
         const data = JSON.parse(event.data as string) as Record<string, unknown>;
         if (data.type === "pong") return;
         const msg = typeof data.message === "string" ? data.message : JSON.stringify(data);
-        const tsRaw = typeof data.ts === "string" ? data.ts : "";
+        const tsRaw =
+          typeof data.timestamp === "string"
+            ? data.timestamp
+            : typeof data.ts === "string"
+              ? data.ts
+              : "";
         const formattedTime = tsRaw
           ? new Date(tsRaw).toLocaleTimeString([], { hour12: false })
           : new Date().toLocaleTimeString([], { hour12: false });

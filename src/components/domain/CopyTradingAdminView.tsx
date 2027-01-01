@@ -61,6 +61,7 @@ export function CopyTradingAdminView() {
   const [bundle, setBundle] = useState<CopyTradingAdminBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [errorNote, setErrorNote] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -132,8 +133,21 @@ export function CopyTradingAdminView() {
 
   async function handleSaveStrategy(e: React.FormEvent) {
     e.preventDefault();
+    setStatusNote(null);
+    setErrorNote(null);
     const cleanSlug = sSlug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
-    if (!cleanSlug || !sName.trim()) return;
+    if (!cleanSlug || sName.trim().length < 2) {
+      setErrorNote("Strategy slug and name (min 2 chars) are required.");
+      return;
+    }
+    if (sDesc.trim().length < 4) {
+      setErrorNote("Strategy description must be at least 4 characters.");
+      return;
+    }
+    if (sWinRate < 0 || sWinRate > 100 || sDrawdown < 0 || sDrawdown > 100) {
+      setErrorNote("Win Rate and Drawdown must be between 0% and 100%.");
+      return;
+    }
 
     const existing = strategies.find((x) => x.slug === editingSlug);
     if (isLiveAdmin) {
@@ -166,7 +180,7 @@ export function CopyTradingAdminView() {
         await loadData();
         return;
       } catch (err) {
-        setStatusNote(err instanceof Error ? err.message : "Failed to save copy strategy.");
+        setErrorNote(err instanceof Error ? err.message : "Failed to save copy strategy.");
         return;
       }
     }
@@ -196,6 +210,7 @@ export function CopyTradingAdminView() {
   }
 
   async function handleToggleFeatured(slug: string) {
+    setErrorNote(null);
     const target = strategies.find((s) => s.slug === slug);
     if (!target) return;
     if (isLiveAdmin) {
@@ -205,7 +220,7 @@ export function CopyTradingAdminView() {
         await loadData();
         return;
       } catch (err) {
-        setStatusNote(err instanceof Error ? err.message : "Failed to toggle featured flag.");
+        setErrorNote(err instanceof Error ? err.message : "Failed to toggle featured flag.");
         return;
       }
     }
@@ -217,7 +232,30 @@ export function CopyTradingAdminView() {
     void loadData();
   }
 
+  async function handleToggleStrategyActive(s: CopyStrategyDto) {
+    setErrorNote(null);
+    const nextActive = s.is_active === false;
+    if (isLiveAdmin) {
+      try {
+        await updateAdminCopyStrategy(s.slug, { is_active: nextActive });
+        setStatusNote(`Strategy '${s.name}' ${nextActive ? "enabled" : "disabled"} in backend.`);
+        await loadData();
+        return;
+      } catch (err) {
+        setErrorNote(err instanceof Error ? err.message : "Failed to update strategy status.");
+        return;
+      }
+    }
+    const nextList = strategies.map((item) =>
+      item.slug === s.slug ? { ...item, is_active: nextActive } : item
+    );
+    writeAdminCopyDraft({ strategies: nextList });
+    setStatusNote(`Strategy '${s.name}' staged as ${nextActive ? "active" : "disabled"}.`);
+    void loadData();
+  }
+
   async function handleToggleSubStatus(id: number, currentStatus: string) {
+    setErrorNote(null);
     if (isLiveAdmin) {
       try {
         const res = await toggleAdminCopySubscription(id, "Admin subscription toggle");
@@ -225,7 +263,7 @@ export function CopyTradingAdminView() {
         await loadData();
         return;
       } catch (err) {
-        setStatusNote(err instanceof Error ? err.message : "Failed to toggle subscription.");
+        setErrorNote(err instanceof Error ? err.message : "Failed to toggle subscription.");
         return;
       }
     }
@@ -323,6 +361,11 @@ export function CopyTradingAdminView() {
           <div className="flex items-center gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/12 px-3.5 py-2 text-xs text-[var(--ti-profit)]">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{statusNote}</span>
+          </div>
+        )}
+        {errorNote && (
+          <div className="rounded-xl border border-[#DC2626]/40 bg-[#DC2626]/12 px-3.5 py-2 text-xs text-[var(--ti-danger)]">
+            {errorNote}
           </div>
         )}
       </section>
@@ -532,7 +575,7 @@ export function CopyTradingAdminView() {
                   type="submit"
                   className="rounded-xl bg-[#0EA5E9] px-4 py-1.5 text-xs font-extrabold text-white"
                 >
-                  Stage Strategy
+                  {isLiveAdmin ? "Save Strategy" : "Stage Strategy"}
                 </button>
               </div>
             </div>
@@ -552,7 +595,9 @@ export function CopyTradingAdminView() {
                 <th className="py-2.5 px-3 text-right">Total P/L</th>
                 <th className="py-2.5 px-3 text-right">Drawdown</th>
                 <th className="py-2.5 px-3">Curve</th>
+                <th className="py-2.5 px-3">Followers</th>
                 <th className="py-2.5 px-3">Featured</th>
+                <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 pl-3 text-right">Action</th>
               </tr>
             </thead>
@@ -582,10 +627,13 @@ export function CopyTradingAdminView() {
                   <td className="py-3 px-3">
                     <SparklineMini points={s.sparkline} positive={s.total_pnl >= 0} />
                   </td>
+                  <td className="py-3 px-3 font-mono-num">
+                    {s.active_subscribers_count ?? 0} / {s.subscribers_count ?? 0}
+                  </td>
                   <td className="py-3 px-3">
                     <button
                       type="button"
-                      onClick={() => handleToggleFeatured(s.slug)}
+                      onClick={() => void handleToggleFeatured(s.slug)}
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                         s.is_featured
                           ? "bg-[#F59E0B]/18 text-[var(--ti-warning)]"
@@ -594,6 +642,19 @@ export function CopyTradingAdminView() {
                     >
                       <Star className="h-3 w-3" />
                       {s.is_featured ? "Featured" : "Standard"}
+                    </button>
+                  </td>
+                  <td className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleStrategyActive(s)}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        s.is_active !== false
+                          ? "bg-[#16A34A]/15 text-[var(--ti-profit)]"
+                          : "bg-[#DC2626]/15 text-[var(--ti-danger)]"
+                      }`}
+                    >
+                      {s.is_active !== false ? "Active" : "Disabled"}
                     </button>
                   </td>
                   <td className="py-3 pl-3 text-right">
@@ -641,6 +702,7 @@ export function CopyTradingAdminView() {
                 style={{ borderColor: "var(--ti-border-subtle)" }}
               >
                 <th className="py-2 pr-3">Subscription</th>
+                <th className="py-2 px-3">Trader</th>
                 <th className="py-2 px-3">Account</th>
                 <th className="py-2 px-3">Stake / Guardrails</th>
                 <th className="py-2 px-3 text-right">Net P/L</th>
@@ -659,6 +721,9 @@ export function CopyTradingAdminView() {
                       <div className="text-[10.5px] text-[var(--ti-text-muted)]">
                         #{sub.id} &bull; {sub.source === "live_api" ? "Live API" : "Preview"}
                       </div>
+                    </td>
+                    <td className="py-3 px-3 font-semibold">
+                      {sub.user_display_name || sub.user_deriv_id || (sub.user_id ? `Trader #${sub.user_id}` : "—")}
                     </td>
                     <td className="py-3 px-3 font-mono-num">{sub.account_login_id}</td>
                     <td className="py-3 px-3 font-mono-num">

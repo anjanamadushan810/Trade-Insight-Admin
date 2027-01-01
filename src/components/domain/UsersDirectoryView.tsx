@@ -23,6 +23,7 @@ import {
 
 export function UsersDirectoryView() {
   const [traders, setTraders] = useState<TraderDirectoryEntry[]>([]);
+  const [serverTotal, setServerTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [hasDraft, setHasDraft] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
@@ -35,20 +36,31 @@ export function UsersDirectoryView() {
   const loadDirectory = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetchTraderDirectory();
+      const res = await fetchTraderDirectory({
+        search: query,
+        role: roleFilter,
+        isActive: statusFilter,
+        accountType: accountTypeFilter,
+        limit: 100,
+      });
       setTraders(res.traders);
+      setServerTotal(res.total);
       setHasDraft(res.hasDraft);
       setLiveConnected(res.liveConnected);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [query, roleFilter, statusFilter, accountTypeFilter]);
 
   useEffect(() => {
-    void loadDirectory();
+    const timer = setTimeout(() => {
+      void loadDirectory();
+    }, 200);
+    return () => clearTimeout(timer);
   }, [loadDirectory]);
 
   const filtered = useMemo(() => {
+    if (liveConnected) return traders;
     const q = query.trim().toLowerCase();
     return traders.filter(({ user }) => {
       const roleOk = roleFilter === "all" || user.role === roleFilter;
@@ -71,17 +83,17 @@ export function UsersDirectoryView() {
 
       return roleOk && statusOk && accTypeOk && qOk;
     });
-  }, [traders, query, roleFilter, statusFilter, accountTypeFilter]);
+  }, [traders, liveConnected, query, roleFilter, statusFilter, accountTypeFilter]);
 
   const metrics = useMemo(() => {
-    const total = traders.length;
+    const total = liveConnected ? serverTotal : traders.length;
     const realCount = traders.filter((t) =>
       t.user.accounts.some((a) => a.account_type === "real")
     ).length;
     const reconnectCount = traders.filter((t) => t.user.needs_reconnect).length;
     const suspendedCount = traders.filter((t) => t.user.is_active === false).length;
     return { total, realCount, reconnectCount, suspendedCount };
-  }, [traders]);
+  }, [traders, liveConnected, serverTotal]);
 
   function handleResetDrafts() {
     clearAdminUsersDraft();
@@ -98,7 +110,7 @@ export function UsersDirectoryView() {
       is_active: t.user.is_active !== false,
       needs_reconnect: t.user.needs_reconnect,
       accounts: t.user.accounts.map((a) => ({
-        login_id: a.login_id,
+        login_id: a.masked_login_id || a.login_id,
         account_type: a.account_type,
         currency: a.currency,
         needs_reconnect: a.needs_reconnect,
@@ -143,7 +155,7 @@ export function UsersDirectoryView() {
                 }`}
               >
                 {liveConnected
-                  ? "Live Profile + Adapter Directory"
+                  ? "Live /api/v1/admin/users"
                   : "Adapter Directory Preview"}
               </span>
               {hasDraft && (
@@ -400,7 +412,7 @@ export function UsersDirectoryView() {
                                 : "border-[#16A34A]/35 bg-[#16A34A]/12 text-[var(--ti-profit)]"
                             }`}
                           >
-                            {acc.login_id} ({acc.account_type})
+                            {acc.masked_login_id || acc.login_id} ({acc.account_type})
                           </span>
                         ))}
                         {user.accounts.length === 0 && (

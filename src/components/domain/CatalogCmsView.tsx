@@ -119,8 +119,7 @@ export function CatalogCmsView() {
       const draftActive = Boolean(draft.tools || draft.presets);
       setHasDraft(draftActive);
 
-      const liveTools =
-        bundle.tools.length > 0 ? bundle.tools : FALLBACK_BOT_CATALOG;
+      const liveTools = bundle.backendOnline ? bundle.tools : FALLBACK_BOT_CATALOG;
       const cleanTools = (draft.tools ?? liveTools)
         .filter((t) => !REMOVED_BOT_SLUGS.has(t.slug))
         .map((t, idx) => ({
@@ -129,8 +128,7 @@ export function CatalogCmsView() {
           is_enabled: t.is_enabled ?? true,
         }));
 
-      const livePresets =
-        bundle.presets.length > 0 ? bundle.presets : FALLBACK_CURATED_PRESETS;
+      const livePresets = bundle.backendOnline ? bundle.presets : FALLBACK_CURATED_PRESETS;
       const cleanPresets = (draft.presets ?? livePresets).filter(
         (p) => !p.bot_route.includes("cloud-pilot")
       );
@@ -174,6 +172,10 @@ export function CatalogCmsView() {
   }
 
   async function handleMoveBot(slug: string, dir: -1 | 1) {
+    if (category !== "all" || query.trim() !== "") {
+      setErrorNote("Clear category and search filters before reordering catalog items.");
+      return;
+    }
     const ordered = [...tools].sort(
       (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
@@ -306,8 +308,12 @@ export function CatalogCmsView() {
       setErrorNote("Preset stake must stay within $0.35 – $5,000.00.");
       return;
     }
-    if (pMult < 1 || pMult > 50 || pSteps < 1 || pSteps > 100) {
-      setErrorNote("Multiplier must be 1–50x and max steps 1–100.");
+    if (pTp <= 0 || pSl <= 0) {
+      setErrorNote("Take Profit and Stop Loss must be greater than $0.00.");
+      return;
+    }
+    if (pMult < 1 || pMult > 50 || pSteps < 0 || pSteps > 100) {
+      setErrorNote("Multiplier must be 1–50x and max steps 0–100.");
       return;
     }
 
@@ -907,6 +913,7 @@ export function CatalogCmsView() {
               >
                 <option value="FREE">FREE</option>
                 <option value="PRO">PRO</option>
+                <option value="VIP">VIP</option>
               </select>
 
               <select
@@ -963,11 +970,13 @@ export function CatalogCmsView() {
                   backgroundColor: "var(--ti-bg-surface)",
                 }}
               >
-                {tools.map((t) => (
-                  <option key={t.slug} value={t.route}>
-                    {t.name} ({t.route})
-                  </option>
-                ))}
+                {tools
+                  .filter((t) => t.is_enabled !== false)
+                  .map((t) => (
+                    <option key={t.slug} value={t.route}>
+                      {t.name} ({t.route})
+                    </option>
+                  ))}
               </select>
 
               <input
@@ -1023,9 +1032,14 @@ export function CatalogCmsView() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input
                 type="number"
+                min={0}
+                max={100}
                 value={pSteps}
-                onChange={(e) => setPSteps(Number(e.target.value) || 1)}
-                placeholder="Max Steps (1-100)"
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  setPSteps(Number.isFinite(parsed) ? Math.max(0, parsed) : 0);
+                }}
+                placeholder="Max Steps (0-100)"
                 className="rounded-xl border px-3 py-2 font-mono-num text-xs outline-none"
                 style={{
                   borderColor: "var(--ti-border-subtle)",
