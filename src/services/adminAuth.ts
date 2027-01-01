@@ -1,0 +1,114 @@
+import { adminFetch } from "@/services/adminClient";
+import { useAdminAuthStore } from "@/stores/adminAuthStore";
+import type {
+  AdminStatusResponse,
+  BackendHealth,
+  PlatformBootstrapDto,
+  UserProfileDto,
+} from "@/types/admin";
+
+/**
+ * Verify that an issued JWT passes Trade-Insight-Backend `require_admin` RBAC guard
+ * (`GET /api/v1/admin/status`) and belongs to an admin user (`GET /api/v1/auth/me`).
+ */
+export async function verifyAdminAccessToken(
+  accessToken: string,
+  refreshToken: string | null = null
+): Promise<{ user: UserProfileDto; status: AdminStatusResponse }> {
+  const cleanToken = accessToken.trim();
+  if (!cleanToken) {
+    throw new Error("Admin access token is required.");
+  }
+
+  const [status, user] = await Promise.all([
+    adminFetch<AdminStatusResponse>(
+      "/api/v1/admin/status",
+      { tokenOverride: cleanToken },
+      false
+    ),
+    adminFetch<UserProfileDto>(
+      "/api/v1/auth/me",
+      { tokenOverride: cleanToken },
+      false
+    ),
+  ]);
+
+  if (user.role !== "admin") {
+    throw new Error("Access denied: account role is not 'admin'.");
+  }
+
+  useAdminAuthStore.getState().setAdminSession({
+    accessToken: cleanToken,
+    refreshToken: refreshToken?.trim() || null,
+    user,
+    adminSub: status.admin_sub,
+  });
+
+  return { user, status };
+}
+
+export async function revalidateCurrentAdminSession(): Promise<boolean> {
+  const { accessToken, isPreviewMode, clearSession } = useAdminAuthStore.getState();
+  if (isPreviewMode) return true;
+  if (!accessToken) return false;
+
+  try {
+    const [status, user] = await Promise.all([
+      adminFetch<AdminStatusResponse>("/api/v1/admin/status"),
+      adminFetch<UserProfileDto>("/api/v1/auth/me"),
+    ]);
+    if (user.role !== "admin") {
+      clearSession();
+      return false;
+    }
+    useAdminAuthStore.getState().setAdminSession({
+      accessToken: useAdminAuthStore.getState().accessToken ?? accessToken,
+      refreshToken: useAdminAuthStore.getState().refreshToken,
+      user,
+      adminSub: status.admin_sub,
+    });
+    return true;
+  } catch {
+    clearSession();
+    return false;
+  }
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  const { accessToken, isPreviewMode, clearSession } = useAdminAuthStore.getState();
+  if (!isPreviewMode && accessToken) {
+    try {
+      await adminFetch<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }, false);
+    } catch {
+      // clear local session regardless
+    }
+  }
+  clearSession();
+}
+
+export async function fetchBackendHealth(): Promise<BackendHealth> {
+  const started = performance.now();
+  const data = await adminFetch<BackendHealth>("/health", { skipAuth: true }, false);
+  const latencyMs = Math.max(1, Math.round(performance.now() - started));
+  return { ...data, latencyMs };
+}
+
+export async function fetchPublicBootstrap(): Promise<PlatformBootstrapDto> {
+  return adminFetch<PlatformBootstrapDto>(
+    "/api/v1/platform/bootstrap",
+    { skipAuth: true },
+    false
+  );
+}
+
+export function isLocalPreviewAllowed(): boolean {
+  if (typeof window === "undefined") {
+    return process.env.NODE_ENV === "development";
+  }
+  const host = window.location.hostname;
+  return (
+    process.env.NODE_ENV === "development" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  );
+}

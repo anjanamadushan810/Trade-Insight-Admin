@@ -1,0 +1,132 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   Trade Insight Admin — Dual-Mode Control Plane Design System
+   Dark Mode:  "Obsidian Ember & Vermilion Glow"
+   Light Mode: "Crisp Daylight Canvas + Obsidian Control Rail"
+   ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ti-bg-canvas: #070608;
+  --ti-bg-sidebar: linear-gradient(180deg, #100b0e 0%, #0a0709 100%);
+  --ti-bg-topbar: rgba(12, 9, 11, 0.9);
+  --ti-bg-surface: #130e11;
+  --ti-bg-elevated: #1b1418;
+  --ti-bg-console: #0a0709;
+  --ti-console-body: #090608;
+  --ti-console-text: #d4cbcf;
+  --ti-console-muted: #786e73;
+  --ti-console-border: rgba(255, 255, 255, 0.08);
+
+  --ti-border-subtle: rgba(255, 255, 255, 0.08);
+  --ti-border-strong: rgba(255, 107, 53, 0.3);
+  --ti-border-focus: #ff5416;
+
+  --ti-accent-primary: #ff5416;
+  --ti-accent-primary-hover: #ff6b35;
+  --ti-accent-glow: rgba(255, 84, 22, 0.24);
+  --ti-accent-secondary: #dc2626;
+  --ti-accent-secondary-soft: rgba(220, 38, 38, 0.16);
+
+  --ti-profit: #22c55e;
+  --ti-profit-soft: rgba(34, 197, 94, 0.14);
+  --ti-warning: #f59e0b;
+  --ti-warning-soft: rgba(245, 158, 11, 0.14);
+  --ti-danger: #ef4444;
+  --ti-danger-soft: rgba(239, 68, 68, 0.15);
+
+  --ti-text-primary: #f8fafc;
+  --ti-text-secondary: #a19a9e;
+  --ti-text-muted: #746c71;
+  --ti-shadow-card: 0 12px 34px -16px rgba(0, 0, 0, 0.85);
+
+  --ti-sidebar-hover: rgba(255, 255, 255, 0.05);
+  --ti-sidebar-active-bg: linear-gradient(90deg, rgba(255, 84, 22, 0.22) 0%, rgba(255, 84, 22, 0.04) 100%);
+  --ti-sidebar-active-text: #ffffff;
+  --ti-sidebar-badge-bg: rgba(255, 255, 255, 0.04);
+  --ti-sidebar-border: rgba(255, 255, 255, 0.08);
+  --ti-sidebar-text-primary: #f8fafc;
+  --ti-sidebar-text-secondary: #b8afb4;
+  --ti-sidebar-text-muted: #7c7278;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --ti-bg-canvas: #f3f6fb;
+  --ti-bg-sidebar: linear-gradient(180deg, #171015 0%, #110b0e 58%, #0c080a 100%);
+  --ti-bg-topbar: rgba(255, 255, 255, 0.96);
+  --ti-bg-surface: #ffffff;
+  --ti-bg-elevated: #f1f5f9;
+  --ti-bg-console: #110c0f;
+  --ti-console-body: #0b080a;
+  --ti-console-text: #e2e8f0;
+  --ti-console-muted: #94a3b8;
+  --ti-console-border: rgba(255, 84, 22, 0.24);
+
+  --ti-border-subtle: #e2e8f0;
+  --ti-border-strong: rgba(255, 84, 22, 0.42);
+  --ti-border-focus: #ff5416;
+
+  --ti-accent-primary: #ff5416;
+  --ti-accent-primary-hover: #ea430a;
+  --ti-accent-glow: rgba(255, 84, 22, 0.16);
+  --ti-accent-secondary: #ef4444;
+  --ti-accent-secondary-soft: rgba(239, 68, 68, 0.14);
+
+  --ti-profit: #16a34a;
+  --ti-profit-soft: rgba(22, 163, 74, 0.14);
+  --ti-warning: #d97706;
+  --ti-warning-soft: rgba(245, 158, 11, 0.16);
+  --ti-danger: #dc2626;
+  --ti-danger-soft: rgba(220, 38, 38, 0.14);
+
+  --ti-text-primary: #0f172a;
+  --ti-text-secondary: #475569;
+  --ti-text-muted: #64748b;
+  --ti-shadow-card: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 28px -14px rgba(15, 23, 42, 0.1);
+
+  --ti-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --ti-sidebar-active-bg: linear-gradient(90deg, rgba(255, 84, 22, 0.24) 0%, rgba(255, 84, 22, 0.05) 100%);
+  --ti-sidebar-active-text: #ffffff;
+  --ti-sidebar-badge-bg: rgba(255, 255, 255, 0.05);
+  --ti-sidebar-border: rgba(255, 255, 255, 0.09);
+  --ti-sidebar-text-primary: #ffffff;
+  --ti-sidebar-text-secondary: #cbd5e1;
+  --ti-sidebar-text-muted: #94a3b8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    background-color: var(--ti-bg-canvas);
+    color: var(--ti-text-primary);
+    font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ti-border-strong);
+  border-radius: 9999px;
+}
