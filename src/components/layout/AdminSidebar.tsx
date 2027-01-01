@@ -100,7 +100,7 @@ const GOVERNANCE_NAV: AdminNavItem[] = [
     href: "/audit-logs",
     icon: FileSearch,
     iconColor: "text-[#3B82F6]",
-    badge: "A8",
+    badge: "LIVE",
   },
 ];
 

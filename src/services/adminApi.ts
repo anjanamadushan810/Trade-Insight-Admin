@@ -1163,3 +1163,89 @@ export async function fetchCopyTradingAdminBundle(): Promise<CopyTradingAdminBun
     hasDraft,
   };
 }
+
+const PREVIEW_SYSTEM_AUDIT_LOGS: AuditLogDto[] = [
+  {
+    id: 7010,
+    user_id: 1,
+    action: "auth_token_refresh",
+    resource_type: "auth",
+    resource_id: "jwt-rotate",
+    account_login_id: null,
+    ip_address: "127.0.0.1",
+    detail_json: JSON.stringify({ issuer: "trade-insight-api", rotated: true }),
+    created_at: "2027-01-01T06:48:00Z",
+  },
+  {
+    id: 7011,
+    user_id: 101,
+    action: "deriv_account_switch",
+    resource_type: "accounts",
+    resource_id: "CR9021844",
+    account_login_id: "CR9021844",
+    ip_address: "192.0.2.14",
+    detail_json: JSON.stringify({ from_login_id: "VRTC9021844", to_login_id: "CR9021844" }),
+    created_at: "2027-01-01T06:08:00Z",
+  },
+  {
+    id: 7012,
+    user_id: 101,
+    action: "trade_execute_live",
+    resource_type: "trades",
+    resource_id: "2681904412",
+    account_login_id: "CR9021844",
+    ip_address: "192.0.2.14",
+    detail_json: JSON.stringify({ market: "1HZ100V", contract_type: "DIGITDIFF", stake: 2.0 }),
+    created_at: "2027-01-01T06:35:00Z",
+  },
+  {
+    id: 7013,
+    user_id: 102,
+    action: "copy_subscribe",
+    resource_type: "copy_trading",
+    resource_id: "302",
+    account_login_id: "VRTC7710293",
+    ip_address: "198.51.100.8",
+    detail_json: JSON.stringify({ strategy_id: 2, stake_override: 2.0, take_profit: 15.0 }),
+    created_at: "2027-01-01T05:05:00Z",
+  },
+];
+
+export function fetchAuditLogsBundle(): { logs: AuditLogDto[] } {
+  const collected: AuditLogDto[] = [];
+  const seen = new Set<number>();
+
+  const draft = readAdminUsersDraft();
+  if (draft.overridesByUserId) {
+    for (const ov of Object.values(draft.overridesByUserId)) {
+      for (const item of ov.auditEntries ?? []) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          collected.push(item);
+        }
+      }
+    }
+  }
+
+  for (const t of PREVIEW_TRADERS) {
+    for (const item of t.auditLogs) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        collected.push(item);
+      }
+    }
+  }
+
+  for (const item of PREVIEW_SYSTEM_AUDIT_LOGS) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      collected.push(item);
+    }
+  }
+
+  collected.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+
+  return { logs: collected };
+}
